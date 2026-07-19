@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>מערכת איחוד ופיצול אירועים חכמה - שלב א'</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.3.0/dist/exceljs.min.js"></script>
+    
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f4f6f9; margin: 0; padding: 20px; color: #333; }
+        .container { max-width: 850px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+        h1 { color: #2c3e50; text-align: center; margin-bottom: 10px; }
+        .subtitle { text-align: center; color: #7f8c8d; margin-bottom: 30px; }
+        .file-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; margin-bottom: 30px; }
+        .file-card { background: #fafafa; border: 2px dashed #b4c6e7; border-radius: 8px; padding: 20px; text-align: center; position: relative; cursor: pointer; transition: all 0.3s ease; }
+        .file-card:hover { border-color: #4a90e2; background: #f0f7ff; }
+        .file-card input[type="file"] { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+        .file-card label { font-weight: bold; color: #34495e; display: block; margin-bottom: 10px; }
+        .file-status { font-size: 13px; color: #e74c3c; margin-top: 5px; }
+        .file-status.loaded { color: #2ecc71; font-weight: bold; }
+        .btn-container { text-align: center; }
+        button { background-color: #cfe2f3; color: #2c3e50; border: none; padding: 14px 40px; font-size: 16px; font-weight: bold; border-radius: 8px; cursor: pointer; box-shadow: 0 2px 5px rgba(0,0,0,0.1); transition: all 0.2s ease; }
+        button:hover { background-color: #b4d2ee; transform: translateY(-1px); }
+        #message { margin-top: 20px; padding: 15px; border-radius: 6px; text-align: center; display: none; }
+        .success { background-color: #d4edda; color: #155724; }
+        .error { background-color: #f8d7da; color: #721c24; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>📊 מערכת איחוד ופיצול אירועים</h1>
+    <div class="subtitle">שלב א' - החלפת עמודת תיאור בעמודת תקציר, שמירה על הורה ופיצול לקבצי XLSX</div>
+    
+    <div class="file-grid">
+        <div class="file-card">
+            <label>1) קובץ אירועי מחוג</label>
+            <input type="file" id="fileMachog" accept=".xlsx, .xls" onchange="readSourceFile(this, 'fileMachog', 'statusMachog')">
+            <div id="statusMachog" class="file-status">לא נבחר קובץ</div>
+        </div>
+        <div class="file-card">
+            <label>2) קובץ אירועי CRM חניה</label>
+            <input type="file" id="fileCrm" accept=".xlsx, .xls" onchange="readSourceFile(this, 'fileCrm', 'statusCrm')">
+            <div id="statusCrm" class="file-status">לא נבחר קובץ</div>
+        </div>
+        <div class="file-card">
+            <label>3) קובץ אירועי דוקומנטום</label>
+            <input type="file" id="fileDoc" accept=".xlsx, .xls" onchange="readSourceFile(this, 'fileDoc', 'statusDoc')">
+            <div id="statusDoc" class="file-status">לא נבחר קובץ</div>
+        </div>
+    </div>
+    
+    <div class="btn-container">
+        <button onclick="processAndSplitFiles()">עבד נתונים ופצל לקבצי עובדים 🚀</button>
+    </div>
+    
+    <div id="message"></div>
+</div>
+
+<script>
+    let rawSourceFiles = { fileMachog: null, fileCrm: null, fileDoc: null };
+
+    function readSourceFile(input, key, statusId) {
+        const statusDiv = document.getElementById(statusId);
+        if (input.files.length > 0) {
+            statusDiv.textContent = "✓ קובץ נטען: " + input.files[0].name;
+            statusDiv.className = "file-status loaded";
+            
+            const file = input.files[0];
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, { type: 'array', raw: true });
+                const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+                rawSourceFiles[key] = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "" });
+            };
+            reader.readAsArrayBuffer(file);
+        } else {
+            statusDiv.textContent = "לא נבחר קובץ"; statusDiv.className = "file-status"; rawSourceFiles[key] = null;
+        }
+    }
+
+    function parseExcelDate(dateInput) {
+        if (!dateInput) return "";
+        if (dateInput instanceof Date) return dateInput;
+        if (typeof dateInput === 'number' || !isNaN(Number(dateInput))) return new Date(Math.round((Number(dateInput) - 25569) * 86400 * 1000));
+        if (typeof dateInput === 'string') { const parsed = Date.parse(dateInput); if (!isNaN(parsed)) return new Date(parsed); }
+        return dateInput;
+    }
+
+    function processRowsFromFile(rawGrid) {
+        if (!rawGrid || rawGrid.length <= 1) return [];
+        
+        const srcHeaders = rawGrid[0].map(h => h ? h.toString().trim() : "");
+        
+        // איתור מיקומי העמודות בקובץ המקור (כולל עמודת תקציר החדשה)
+        const idx = {
+            id: srcHeaders.findIndex(h => h === "מספר אירוע" || h === "מס' אירוע" || h === "מספר אירוע SD"),
+            date: srcHeaders.findIndex(h => h === "תאריך פתיחה" || h === "ת. פתיחה"),
+            team: srcHeaders.findIndex(h => h === "צוות"),
+            summary: srcHeaders.findIndex(h => h === "תקציר"), // עמודה חדשה
+            parent: srcHeaders.findIndex(h => h === "הורה"),
+            systemic: srcHeaders.findIndex(h => h === "אירוע מערכתי"),
+            owner: srcHeaders.findIndex(h => h === "גורם למעקב" || h === "גורם מעקב"),
+            reporter: srcHeaders.findIndex(h => h === "דווח על ידי" || h === "מדווח" || h === "דווח ע\"י")
+        };
+
+        if (idx.id === -1) return [];
+
+        let output = [];
+        for (let i = 1; i < rawGrid.length; i++) {
+            const row = rawGrid[i];
+            if (!row || row.length === 0 || row[idx.id] === undefined || row[idx.id] === null || row[idx.id] === "") continue;
+
+            let item = {};
+            let ticketId = row[idx.id].toString().trim();
+            item["מספר אירוע"] = ticketId;
+            item["תאריך פתיחה"] = idx.date !== -1 ? parseExcelDate(row[idx.date]) : "";
+            item["צוות"] = idx.team !== -1 ? row[idx.team].toString().trim() : "";
+            
+            // חילוץ עמודת תקציר
+            item["תקציר"] = idx.summary !== -1 ? row[idx.summary].toString().trim() : "";
+            
+            // לוגיקת ההורה החכמה בשלב א'
+            let originalParent = idx.parent !== -1 ? row[idx.parent] : "";
+            let systemicVal = idx.systemic !== -1 ? (row[idx.systemic] || "").toString().trim().toUpperCase() : "";
+            
+            if (systemicVal === "YES") {
+                item["הורה"] = "אב";
+            } else {
+                item["הורה"] = originalParent;
+            }
+
+            item["גורם למעקב"] = idx.owner !== -1 ? row[idx.owner].toString().trim() : "";
+            item["דווח על ידי"] = idx.reporter !== -1 ? row[idx.reporter].toString().trim() : "";
+            item["אירוע מערכתי"] = systemicVal;
+
+            output.push(item);
+        }
+        return output;
+    }
+
+    function showMessage(text, isError = false) {
+        const msgDiv = document.getElementById("message");
+        msgDiv.textContent = text; msgDiv.className = isError ? "error" : "success"; msgDiv.style.display = "block";
+    }
+
+    async function processAndSplitFiles() {
+        if (!rawSourceFiles.fileMachog || !rawSourceFiles.fileCrm || !rawSourceFiles.fileDoc) {
+            showMessage("שגיאה: יש לבחור את שלושת הקבצים לפני הלחיצה על כפתור העיבוד.", true); return;
+        }
+
+        try {
+            const rowsMachog = processRowsFromFile(rawSourceFiles.fileMachog);
+            const rowsCrm = processRowsFromFile(rawSourceFiles.fileCrm);
+            const rowsDoc = processRowsFromFile(rawSourceFiles.fileDoc);
+
+            let allRows = [...rowsMachog, ...rowsCrm, ...rowsDoc];
+
+            const seenIds = new Set();
+            allRows = allRows.filter(row => {
+                const id = row["מספר אירוע"];
+                if (!id || seenIds.has(id)) return false;
+                seenIds.add(id);
+                return true;
+            });
+
+            let groupedFiles = {};
+            allRows.forEach(row => {
+                let owner = row["גורם למעקב"] || row["דווח על ידי"] || "ללא שיוך";
+                if (!groupedFiles[owner]) groupedFiles[owner] = [];
+                groupedFiles[owner].push(row);
+            });
+
+            const todayStr = new Date().toISOString().split('T')[0];
+            let filesCount = 0;
+
+            // עדכון רשימת הכותרות - "תקציר" מחליפה את "תיאור"
+            const headers = ["מספר אירוע", "תאריך פתיחה", "צוות", "תקציר", "הורה", "אירוע מערכתי", "גורם למעקב", "דווח על ידי"];
+
+            for (const ownerName of Object.keys(groupedFiles)) {
+                let currentRows = groupedFiles[ownerName];
+                currentRows.sort((a, b) => (parseInt(a["מספר אירוע"]) || 0) - (parseInt(b["מספר אירוע"]) || 0));
+
+                const workbook = new ExcelJS.Workbook();
+                const worksheet = workbook.addWorksheet(ownerName);
+
+                worksheet.columns = headers.map(colName => ({
+                    header: colName, key: colName, width: colName === "תקציר" ? 35 : 18
+                }));
+
+                const headerRow = worksheet.getRow(1);
+                headerRow.font = { name: 'Segoe UI', bold: true };
+                headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9D9D9' } };
+                headerRow.alignment = { horizontal: 'right', vertical: 'top' };
+
+                currentRows.forEach(rowData => {
+                    let formattedData = { ...rowData };
+                    formattedData["מספר אירוע"] = parseInt(rowData["מספר אירוע"]) || rowData["מספר אירוע"];
+
+                    const row = worksheet.addRow(formattedData);
+                    row.alignment = { horizontal: 'right', vertical: 'top', wrapText: false };
+
+                    const dateCell = row.getCell(2);
+                    if (dateCell.value instanceof Date) {
+                        dateCell.numFmt = 'dd/mm/yyyy';
+                    }
+                });
+
+                worksheet.views = [{ RTL: true }];
+
+                const buffer = await workbook.xlsx.writeBuffer();
+                const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+                const url = URL.createObjectURL(blob);
+                
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `רשימת_אירועים_${ownerName}_${todayStr}.xlsx`;
+                document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+
+                filesCount++;
+            }
+
+            showMessage(`העיבוד הסתיים בהצלחה! עמודת "תיאור" הוחלפה ב-"תקציר" בתוך ${filesCount} קבצי העובדים החדשים. 🚀`);
+
+        } catch (error) {
+            showMessage("חלה שגיאה בתהליך העיבוד: " + error.message, true);
+            console.error(error);
+        }
+    }
+</script>
+
+</body>
+</html>

@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MDR System - Integrated Version</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.3.0/dist/exceljs.min.js"></script>
+    
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f4f6f9; margin: 0; padding: 20px; color: #333; }
+        .container { max-width: 950px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+        
+        h1 { color: #2c3e50; text-align: center; margin-bottom: 5px; font-size: 28px; }
+        .main-subtitle { text-align: center; color: #7f8c8d; margin-bottom: 25px; font-size: 15px; }
+        
+        .tab-container { display: flex; justify-content: center; gap: 12px; margin-bottom: 30px; border-bottom: 2px solid #e2e8f0; padding-bottom: 15px; flex-wrap: wrap; }
+        .tab-btn { padding: 12px 25px; font-size: 15px; font-weight: bold; border: none; border-radius: 8px; cursor: pointer; transition: all 0.2s ease; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+        
+        .tab-btn.stage1 { background-color: #e0f2fe; color: #0369a1; }
+        .tab-btn.stage1.active { background-color: #0284c7; color: white; }
+        
+        .tab-btn.stage2 { background-color: #fef3c7; color: #b45309; }
+        .tab-btn.stage2.active { background-color: #d97706; color: white; }
+        
+        .tab-btn.stage3 { background-color: #fce4d6; color: #c65911; }
+        .tab-btn.stage3.active { background-color: #e46c0a; color: white; }
+
+        .tab-btn.stage4 { background-color: #e2e8f0; color: #334155; }
+        .tab-btn.stage4.active { background-color: #475569; color: white; }
+        
+        .tab-btn:hover:not(.active) { transform: translateY(-1px); filter: brightness(0.95); }
+        
+        .stage-content { display: none; }
+        .stage-content.active { display: block; animation: fadeIn 0.3s ease; }
+        
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        
+        .stage-title { color: #34495e; font-size: 20px; font-weight: bold; margin-bottom: 15px; border-right: 4px solid #4a90e2; padding-right: 10px; }
+        .file-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; margin-bottom: 30px; }
+        .file-card { background: #fafafa; border: 2px dashed #b4c6e7; border-radius: 8px; padding: 25px 15px; text-align: center; position: relative; cursor: pointer; transition: all 0.3s ease; }
+        .file-card.accent-card { border-color: #a8d08d; }
+        .file-card.primary-card { border-color: #4a90e2; }
+        .file-card.master-card { border-color: #475569; }
+        .file-card:hover { border-color: #4a90e2; background: #f0f7ff; }
+        .file-card input[type="file"] { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+        .file-card label { font-weight: bold; color: #34495e; display: block; margin-bottom: 10px; }
+        .file-status { font-size: 13px; color: #e74c3c; margin-top: 5px; }
+        .file-status.loaded { color: #2ecc71; font-weight: bold; }
+        
+        .employee-section { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; margin-bottom: 25px; }
+        .table-wrapper { max-height: 180px; overflow-y: auto; border: 1px solid #cbd5e1; border-radius: 6px; background: white; margin-bottom: 15px; }
+        table { width: 100%; border-collapse: collapse; text-align: right; }
+        th, td { padding: 8px 12px; border-bottom: 1px solid #e2e8f0; font-size: 14px; }
+        th { background: #f1f5f9; color: #475569; font-weight: bold; position: sticky; top: 0; }
+        .btn-group { display: flex; gap: 10px; }
+        .textarea-edit { width: 100%; box-sizing: border-box; font-family: inherit; padding: 8px; border: 1px solid #cbd5e1; border-radius: 4px; resize: vertical; }
+        
+        .btn-container { text-align: center; margin-top: 10px; }
+        .action-btn { border: none; padding: 14px 50px; font-size: 16px; font-weight: bold; border-radius: 8px; cursor: pointer; box-shadow: 0 3px 6px rgba(0,0,0,0.1); transition: all 0.2s ease; }
+        .action-btn:hover { transform: translateY(-1px); filter: brightness(0.95); }
+        
+        .action-btn.stage1-btn { background-color: #cfe2f3; color: #2c3e50; }
+        .action-btn.stage2-btn { background-color: #fef3c7; color: #b45309; }
+        .action-btn.stage3-btn { background-color: #fce4d6; color: #c65911; }
+        .action-btn.stage4-btn { background-color: #cbd5e1; color: #1e293b; }
+        
+        .inner-btn { border: none; padding: 8px 18px; font-size: 13px; font-weight: bold; border-radius: 6px; cursor: pointer; transition: all 0.1s ease; }
+        .inner-btn.btn-save { background-color: #10b981; color: white; }
+        .inner-btn.btn-edit { background-color: #3b82f6; color: white; }
+
+        .msg-box { margin-top: 25px; padding: 15px; border-radius: 6px; text-align: center; display: none; font-weight: bold; }
+        .msg-box.success { background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .msg-box.error { background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>⚙️ מערכת איחוד, עיצוב וסינון אירועים חכמה</h1>
+    <div class="main-subtitle">כל שלבי העבודה וממשקי הנתונים בכלי עזר מרכזי אחד לעבודה מהירה וחסינה בשגיאות</div>
+    
+    <!-- סרגל הניווט העליון -->
+    <div class="tab-container">
+        <button class="tab-btn stage1 active" onclick="switchTab('stage1')">📊 שלב א' - איחוד ופיצול</button>
+        <button class="tab-btn stage2" onclick="switchTab('stage2')">🎨 שלב ב' - שילוב סטטוסים</button>
+        <button class="tab-btn stage3" onclick="switchTab('stage3')">🔍 שלב ג' - חריגים וסגירות</button>
+        <button class="tab-btn stage4" onclick="switchTab('stage4')">🔗 שלב ד' - קישורי הורים</button>
+    </div>
+    
+    <!-- ==================== לשונית שלב א' ==================== -->
+    <div id="contentStage1" class="stage-content active">
+        <div class="stage-title">שלב א': איחוד קבצי מקור גולמיים ופיצול לקבצי עובדים (סדר שיוך: גורם למעקב -> מדווח -> סבב רובין)</div>
+        
+        <div class="employee-section">
+            <div style="font-weight: bold; font-size: 14px; color: #1e293b; margin-bottom: 10px;">👥 ניהול רשימת עובדים פעילים (השמות נשמרים בדפדפן אוטומטית)</div>
+            <div id="tableDisplayArea">
+                <div class="table-wrapper">
+                    <table id="employeeTable">
+                        <thead>
+                            <tr>
+                                <th style="width: 15%;">מספר</th>
+                                <th style="width: 85%;">שם העובד (בדיוק כפי שמופיע בטורו המקור)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="employeeTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="btn-group">
+                <button id="btnEdit" class="inner-btn btn-edit" onclick="enableTableEdit()">📝 ערוך רשימה</button>
+                <button id="btnSave" class="inner-btn btn-save" onclick="saveTableRows()" style="display:none;">💾 שמור שינויים</button>
+            </div>
+        </div>
+
+        <div class="file-grid">
+            <div class="file-card">
+                <label>1) קובץ אירועי מחוג</label>
+                <input type="file" id="fileMachog" accept=".xlsx, .xls" onchange="readStage1File(this, 'fileMachog', 'statusMachog')">
+                <div id="statusMachog" class="file-status">לא נבחר קובץ</div>
+            </div>
+            <div class="file-card">
+                <label>2) קובץ אירועי CRM חניה</label>
+                <input type="file" id="fileCrm" accept=".xlsx, .xls" onchange="readStage1File(this, 'fileCrm', 'statusCrm')">
+                <div id="statusCrm" class="file-status">לא נבחר קובץ</div>
+            </div>
+            <div class="file-card">
+                <label>3) קובץ אירועי דוקומנטום</label>
+                <input type="file" id="fileDoc" accept=".xlsx, .xls" onchange="readStage1File(this, 'fileDoc', 'statusDoc')">
+                <div id="statusDoc" class="file-status">לא נבחר קובץ</div>
+            </div>
+        </div>
+        <div class="btn-container">
+            <button class="action-btn stage1-btn" onclick="processAndSplitFiles()">עבד נתונים ופצל לקבצי עובדים 🚀</button>
+        </div>
+    </div>
+    
+    <!-- ==================== לשונית שלב ב' ==================== -->
+    <div id="contentStage2" class="stage-content">
+        <div class="stage-title">שלב ב': שילוב שכבות סטטוס FB (פלט של קובץ יחיד בעל גיליון בודד)</div>
+        <div class="file-grid">
+            <div class="file-card accent-card">
+                <label>1) קובץ אירועים פתוחים (קובץ העובד או קובץ הריכוז המשולב)</label>
+                <input type="file" id="fileBase" accept=".xlsx, .xls" onchange="readStage2BaseFile(this)">
+                <div id="statusBase" class="file-status">לא נבחר קובץ</div>
+            </div>
+            <div class="file-card">
+                <label>2) קובץ FB - סטטוסים מאתמול</label>
+                <input type="file" id="fileFbYesterday" accept=".xlsx, .xls" onchange="readStage2FbFile('fileFbYesterday', 'statusYesterday')">
+                <div id="statusYesterday" class="file-status">לא נבחר קובץ</div>
+            </div>
+            <div class="file-card">
+                <label>3) קובץ FB - סטטוסים מהיום</label>
+                <input type="file" id="fileFbToday" accept=".xlsx, .xls" onchange="readStage2FbFile('fileFbToday', 'statusToday')">
+                <div id="statusToday" class="file-status">לא נבחר קובץ</div>
+            </div>
+        </div>
+        <div class="btn-container">
+            <button class="action-btn stage2-btn" onclick="mergeStatuses()">לבש סטטוסים וייצר קובץ מעודכן 🚀</button>
+        </div>
+    </div>
+    
+    <!-- ==================== לשונית שלב ג' ==================== -->
+    <div id="contentStage3" class="stage-content">
+        <div class="stage-title">שלב ג': סינון חריגים (הושלם, נדחה, בהשהיה) ישירות מתוך קובץ המאסטר הסופי</div>
+        <div class="file-grid">
+            <div class="file-card primary-card" style="max-width: 500px; margin: 0 auto;">
+                <label>📁 העלה את קובץ ה-Master הסופי והמעודכן שקיבלת משלב ב'</label>
+                <input type="file" id="fileStage2Master" accept=".xlsx, .xls" onchange="readStage3MasterFile(this)">
+                <div id="statusStage2Master" class="file-status">לא נבחר קובץ</div>
+            </div>
+        </div>
+        <div class="btn-container" style="margin-top: 30px;">
+            <button class="action-btn stage3-btn" onclick="extractClosedAndExceptions()">חלץ חריגים וסגירות חלונות 🚀</button>
+        </div>
+    </div>
+
+    <!-- ==================== לשונית שלב ד' ==================== -->
+    <div id="contentStage4" class="stage-content">
+        <div class="stage-title">שלב ד': חילוץ עץ היררכיית קשרי הורים ובנים (כותרות מיושרות לשמאל מעל עמודה A)</div>
+        <div class="file-grid">
+            <div class="file-card master-card" style="max-width: 450px; margin: 0 auto;">
+                <label>📁 העלה את קובץ הריכוז המרכזי (Complete list משלב א')</label>
+                <input type="file" id="fileMasterStage4" accept=".xlsx, .xls" onchange="readStage4MasterFile(this)">
+                <div id="statusStage4Master" class="file-status">לא נבחר קובץ</div>
+            </div>
+        </div>
+        <div class="btn-container">
+            <button class="action-btn stage4-btn" onclick="buildStage4HierarchyTree()">חלץ ורכז אירועי הורים 🚀</button>
+        </div>
+    </div>
+    
+    <!-- אזור ההודעות המרכזי -->
+    <div id="messageBox" class="msg-box"></div>
+</div>
+
+<script>
+    // משתני זיכרון גלובליים
+    let rawSourceFiles = { fileMachog: null, fileCrm: null, fileDoc: null }; 
+    let activeEmployees = []; 
+    let rawBaseWorkbookRows = []; let loadedStage2Data = { fileFbYesterday: null, fileFbToday: null };
+    let fileBaseName = ""; 
+    let rawStage2MasterRows = []; 
+    let rawStage4MasterRows = []; 
+
+    // הגדרת פלטת צבעי רקע מותאמים לכל סוג סטטוס (מקורי עדין)[cite: 1]
+    const colorPalette = {
+        "הושלם": "FFC6EFCE", "נבדק בהצלחה": "FFE2EFDA", "בפיתוח": "FFFFF2CC", "מיועד לפיתוח": "FFFCE4D6",
+        "לבדיקה": "FFDDEBF7", "נדחה": "FFF8CBAD", "בהשהיה": "FFE4DFEC", "בקשת השלמת נתונים": "FFF2DCDB",
+        "נוצר": "FFEAEAEA", "קביעת תכולת עבודה": "FFD9EAD3", "נמסר לשחרור גרסה": "FFD0E1F9",
+        "בתיקון": "FFF2DCDB", "תכולה אושרה": "FFE2EFDA"
+    };
+
+    // היררכיית הסטטוסים המלאה והמעודכנת לשלב ב' (הורה ובן) - מהגבוה ביותר לנמוך ביותר
+    const statusHierarchy = {
+        "נוצר": 13,
+        "קביעת תכולת עבודה": 12,
+        "תכולה אושרה": 11,
+        "בקשת השלמת נתונים": 10,
+        "נדחה": 9,
+        "בהשהיה": 8,
+        "מיועד לפיתוח": 7,
+        "בפיתוח": 6,
+        "בתיקון": 5,
+        "לבדיקה": 4,
+        "נבדק בהצלחה": 3,
+        "נמסר לשחרור גרסה": 2,
+        "הושלם": 1,
+        "": 0
+    };
+
+    const defaultEmployees = ["בן יעקב, עדי", "מגנזי, אפי", "גורביץ, עמיר", "ברזילי, שי", "אהרוני, שון", "בן-שלום, אפרת"];
+
+    function parseExcelDate(dateInput) {
+        if (!dateInput) return "";
+        if (dateInput instanceof Date) return dateInput;
+        if (typeof dateInput === 'number' || !isNaN(Number(dateInput))) return new Date(Math.round((Number(dateInput) - 25569) * 86400 * 1000));
+        if (typeof dateInput === 'string') { const parsed = Date.parse(dateInput); if (!isNaN(parsed)) return new Date(parsed); }
+        return dateInput;
+    }
+
+    window.onload = function() {
+        const storedList = localStorage.getItem("stage1_employees_master_v12");
+        if (storedList) { activeEmployees = JSON.parse(storedList); } 
+        else { activeEmployees = [...defaultEmployees]; localStorage.setItem("stage1_employees_master_v12", JSON.stringify(activeEmployees)); }
+        renderEmployeeTable();
+    };
+
+    function renderEmployeeTable() {
+        const tbody = document.getElementById("employeeTableBody"); tbody.innerHTML = "";
+        activeEmployees.forEach((emp, index) => {
+            const tr = document.createElement("tr"); tr.innerHTML = `<td>${index + 1}</td><td><strong>${emp}</strong></td>`; tbody.appendChild(tr);
+        });
+    }
+
+    function enableTableEdit() {
+        const wrapper = document.querySelector(".table-wrapper"); const currentText = activeEmployees.join("\n");
+        wrapper.innerHTML = `<div style="padding: 10px;"><textarea id="employeeTextarea" class="textarea-edit" rows="5">${currentText}</textarea></div>`;
+        document.getElementById("btnEdit").style.display = "none"; document.getElementById("btnSave").style.display = "inline-block";
+        hideMessage();
+    }
+
+    function saveTableRows() {
+        const textarea = document.getElementById("employeeTextarea");
+        if (textarea) { activeEmployees = textarea.value.split("\n").map(l => l.trim()).filter(l => l !== ""); localStorage.setItem("stage1_employees_master_v12", JSON.stringify(activeEmployees)); }
+        document.getElementById("tableDisplayArea").innerHTML = `<div class="table-wrapper"><table id="employeeTable"><thead><tr><th style="width:15%;">מספר</th><th style="width:85%;">שם העובד</th></tr></thead><tbody id="employeeTableBody"></tbody></table></div>`;
+        renderEmployeeTable(); document.getElementById("btnEdit").style.display = "inline-block"; document.getElementById("btnSave").style.display = "none";
+        showMessage("רשימת העובדים נשמרה בזיכרון המחשב בהצלחה! 💾");
+    }
+
+    function switchTab(stageId) {
+        document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+        document.querySelectorAll('.stage-content').forEach(content => content.classList.remove('active'));
+        hideMessage();
+        if (stageId === 'stage1') {
+            document.querySelector('.tab-btn.stage1').classList.add('active');
+            document.getElementById('contentStage1').classList.add('active');
+        } else if (stageId === 'stage2') {
+            document.querySelector('.tab-btn.stage2').classList.add('active');
+            document.getElementById('contentStage2').classList.add('active');
+        } else if (stageId === 'stage3') {
+            document.querySelector('.tab-btn.stage3').classList.add('active');
+            document.getElementById('contentStage3').classList.add('active');
+        } else if (stageId === 'stage4') {
+            document.querySelector('.tab-btn.stage4').classList.add('active');
+            document.getElementById('contentStage4').classList.add('active');
+        }
+    }
+
+    function showMessage(text, isError = false) {
+        const msgDiv = document.getElementById("messageBox");
+        msgDiv.innerText = text;
+        msgDiv.className = isError ? "msg-box error" : "msg-box success";
+        msgDiv.style.display = "block";
+    }
+
+    function hideMessage() {
+        document.getElementById("messageBox").style.display = "none";
+    }
+
+    function cleanHeaderString(str) {
+        return str ? str.toString().replace(/[\s\u200B-\u200D\uFEFF]+/g, ' ').trim() : "";
+    }
+
+    // =========================================================================
+    // פונקציית העיצוב המקורית והיוקרתית שהייתה קודם (כותרת אפורה, ללא גבולות לוחצים)[cite: 1]
+    // =========================================================================
+    function populateAndStyleWorksheet(worksheet, headers, rowsData, isStage4 = false) {
+        // הגדרת עמודות
+        worksheet.columns = headers.map(colName => ({
+            header: colName, key: colName, width: colName === "תקציר" ? 35 : (colName === "שם הלקוח" ? 22 : 18)
+        }));
+
+        const headerRow = worksheet.getRow(1);
+        headerRow.font = { name: 'Segoe UI', bold: true };
+        headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isStage4 ? 'FFB4C6E7' : 'FFD9D9D9' } }; // אפור עדין מקורי[cite: 1]
+        headerRow.alignment = { horizontal: 'right', vertical: 'top' };
+        headerRow.height = 24;
+
+        rowsData.forEach(rowData => {
+            if (rowData.type === "spacer" || rowData.type === "emptyRow") { worksheet.addRow([]); return; }
+            
+            let formattedData = {};
+            if (rowData.type === "groupHeader" || rowData.type === "subGroupHeader") {
+                formattedData["מספר אירוע"] = rowData.text;
+            } else {
+                // העתקת כל המפתחות הדינמיים מהשורות
+                headers.forEach(h => {
+                    formattedData[h] = rowData[h];
+                });
+            }
+
+            const excelRow = worksheet.addRow(formattedData); 
+            excelRow.alignment = { horizontal: 'right', vertical: 'top', wrapText: false };
+            const firstCell = excelRow.getCell(1);
+            
+            if (rowData.type === "groupHeader") {
+                worksheet.mergeCells(excelRow.number, 1, excelRow.number, headers.length);
+                firstCell.font = { name: 'Segoe UI', bold: true, size: 12, color: { argb: 'FFFFFFFF' } };
+                let headerColor = (rowData.id === "orphans_root") ? 'FFC00000' : 'FF2F5597';
+                firstCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColor } };
+                firstCell.alignment = { horizontal: 'left', vertical: 'center' }; 
+                excelRow.height = 24;
+            } else if (rowData.type === "subGroupHeader") {
+                worksheet.mergeCells(excelRow.number, 1, excelRow.number, headers.length);
+                firstCell.font = { name: 'Segoe UI', bold: true, size: 11, color: { argb: 'FFC00000' } };
+                firstCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFD966' } };
+                firstCell.alignment = { horizontal: 'left', vertical: 'center' }; 
+                excelRow.height = 20;
+            } else if (rowData.type === "child") {
+                const dateColIdx = headers.indexOf("תאריך פתיחה");
+                if (dateColIdx !== -1 && excelRow.getCell(dateColIdx + 1).value instanceof Date) {
+                    excelRow.getCell(dateColIdx + 1).numFmt = 'dd/mm/yyyy';
+                }
+                firstCell.font = { name: 'Segoe UI', italic: true, color: { argb: 'FF595959' } };
+                excelRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F2F2' } };
+            } else {
+                const dateColIdx = headers.indexOf("תאריך פתיחה");
+                if (dateColIdx !== -1 && excelRow.getCell(dateColIdx + 1).value instanceof Date) {
+                    excelRow.getCell(dateColIdx + 1).numFmt = 'dd/mm/yyyy';
+                }
+                if (rowData.type === "parent") {
+                    const idColIdx = headers.indexOf("מספר אירוע");
+                    if (idColIdx !== -1) excelRow.getCell(idColIdx + 1).font = { name: 'Segoe UI', bold: true };
+                }
+            }
+
+            // צביעת סטטוסים בשלב ב' ובכל שלב אחר על סמך פלטת הצבעים המקורית[cite: 1]
+            headers.forEach((h, colIdx) => {
+                const cell = excelRow.getCell(colIdx + 1);
+                if (["סטטוס", "סטטוס FB מאתמול", "סטטוס FB מהיום", "סטטוס FB סופי"].includes(h)) {
+                    const statusVal = (cell.value || "").toString().trim();
+                    if (colorPalette[statusVal]) {
+                        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: colorPalette[statusVal] } };
+                    }
+                }
+            });
+        });
+        worksheet.views = [{ RTL: true }];
+    }
+
+    // =========================================================================
+    // שלב א' - לוגיקת קבצי מקור ופיצול דינמי
+    // =========================================================================
+    function readStage1File(input, key, statusId) {
+        const statusDiv = document.getElementById(statusId);
+        if (input.files.length === 0) {
+            statusDiv.innerText = "לא נבחר קובץ";
+            statusDiv.className = "file-status";
+            rawSourceFiles[key] = null;
+            return;
+        }
+        const file = input.files[0];
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            try {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, { type: 'array', cellDates: true });
+                const firstSheetName = workbook.SheetNames[0];
+                const worksheet = workbook.Sheets[firstSheetName];
+                const jsonData = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+                
+                if (jsonData.length === 0) {
+                    throw new Error("הגיליון הראשון ריק מנתונים.");
+                }
+                
+                const cleanedData = jsonData.map(row => {
+                    const newRow = {};
+                    for (let k in row) {
+                        newRow[cleanHeaderString(k)] = row[k];
+                    }
+                    return newRow;
+                });
+                
+                rawSourceFiles[key] = cleanedData;
+                statusDiv.innerText = `נטען בהצלחה (${cleanedData.length} שורות)`;
+                statusDiv.className = "file-status loaded";
+                hideMessage();
+            } catch (err) {
+                statusDiv.innerText = `שגיאה: ${err.message}`;
+                statusDiv.className = "file-status";
+                rawSourceFiles[key] = null;
+            }
+        };
+        reader.readAsArrayBuffer(file);
+    }
+
+    async function processAndSplitFiles() {
+        hideMessage();
+        const machog = rawSourceFiles.fileMachog;
+        const crm = rawSourceFiles.fileCrm;
+        const doc = rawSourceFiles.fileDoc;
+
+        if (!machog && !crm && !doc) {
+            showMessage("חובה להעלות לפחות קובץ מקור אחד כדי לבצע את שלב א'.", true);
+            return;
+        }
+
+        if (activeEmployees.length === 0) {
+            showMessage("רשימת העובדים הפעילים ריקה. אנא הגדר לפחות עובד אחד.", true);
+            return;
+        }
+
+        try {
+            let unifiedRows = [];
+            
+            // עיבוד קובץ מחוג
+            if (machog) {
+                machog.forEach(r => {
+                    unifiedRows.push({
+                        "מקור": "מחוג",
+                        "מספר אירוע": r["מספר פניה"] || r["מזהה פניה"] || r["מזהה אירוע"] || "",
+                        "תאריך פתיחה": r["תאריך פתיחה"] || r["תאריך יצירה"] || "",
+                        "שם הלקוח": r["שם הלקוח"] || r["שם לקוח"] || "",
+                        "צוות": r["צוות"] || r["שם צוות"] || "",
+                        "סטטוס": r["סטטוס"] || r["שם סטטוס"] || "נוצר",
+                        "תקציר": r["תקציר"] || r["נושא"] || "",
+                        "גורם למעקב": r["גורם למעקב"] || r["שם מטפל"] || "",
+                        "הורה": r["הורה"] || r["פניית אב"] || "",
+                        "דווח על ידי": r["דווח על ידי"] || r["מדווח"] || ""
+                    });
+                });
+            }
+
+            // עיבוד קובץ CRM
+            if (crm) {
+                crm.forEach(r => {
+                    unifiedRows.push({
+                        "מקור": "CRM חניה",
+                        "מספר אירוע": r["מספר פניה"] || r["מזהה פניה"] || r["מזהה אירוע"] || "",
+                        "תאריך פתיחה": r["תאריך פתיחה"] || r["תאריך יצירה"] || "",
+                        "שם הלקוח": r["שם הלקוח"] || r["שם לקוח"] || "",
+                        "צוות": r["צוות"] || r["שם צוות"] || "",
+                        "סטטוס": r["סטטוס"] || r["שם סטטוס"] || "נוצר",
+                        "תקציר": r["תקציר"] || r["נושא"] || "",
+                        "גורם למעקב": r["גורם למעקב"] || r["שם מטפל"] || "",
+                        "הורה": r["הורה"] || r["פניית אב"] || "",
+                        "דווח על ידי": r["דווח על ידי"] || r["מדווח"] || ""
+                    });
+                });
+            }
+
+            // עיבוד קובץ דוקומנטום
+            if (doc) {
+                doc.forEach(r => {
+                    unifiedRows.push({
+                        "מקור": "דוקומנטום",
+                        "מספר אירוע": r["מספר פניה"] || r["מזהה פניה"] || r["מזהה אירוע"] || "",
+                        "תאריך פתיחה": r["תאריך פתיחה"] || r["תאריך יצירה"] || "",
+                        "שם הלקוח": r["שם הלקוח"] || r["שם לקוח"] || "",
+                        "צוות": r["צוות"] || r["שם צוות"] || "",
+                        "סטטוס": r["סטטוס"] || r["שם סטטוס"] || "נוצר",
+                        "תקציר": r["תקציר"] || r["נושא"] || "",
+                        "גורם למעקב": r["גורם למעקב"] || r["שם מטפל"] || "",
+                        "הורה": r["הורה"] || r["פניית אב"] || "",
+                        "דווח על ידי": r["דווח על ידי"] || r["מדווח"] || ""
+                    });
+                });
+            }
+
+            // ניקוי כפילויות ראשוני לפי מספר אירוע
+            const seenEvents = new Set();
+            const uniqueUnifiedRows = [];
+            unifiedRows.forEach(row => {
+                const evNum = row["מספר אירוע"] ? row["מספר אירוע"].toString().trim() : "";
+                if (evNum && !seenEvents.has(evNum)) {
+                    seenEvents.add(evNum);
+                    uniqueUnifiedRows.push(row);
+                }
+            });
+
+            // מפת עובדים לסינון מהיר
+            const employeeSet = new Set(activeEmployees.map(e => e.toLowerCase()));
+            const robinPool = [];
+            const employeeBuckets = {};
+            activeEmployees.forEach(emp => { employeeBuckets[emp] = []; });
+
+            uniqueUnifiedRows.forEach(row => {
+                const tracker = (row["גורם למעקב"] || "").toString().trim();
+                const reporter = (row["דווח על ידי"] || "").toString().trim();
+                
+                if (tracker && employeeSet.has(tracker.toLowerCase())) {
+                    const matchedEmp = activeEmployees.find(e => e.toLowerCase() === tracker.toLowerCase());
+                    employeeBuckets[matchedEmp].push(row);
+                } else if (reporter && employeeSet.has(reporter.toLowerCase())) {
+                    const matchedEmp = activeEmployees.find(e => e.toLowerCase() === reporter.toLowerCase());
+                    employeeBuckets[matchedEmp].push(row);
+                } else {
+                    robinPool.push(row);
+                }
+            });
+
+            // חלוקת סבב רובין (Round Robin)
+            let empIndex = 0;
+            robinPool.forEach(row => {
+                const targetEmp = activeEmployees[empIndex];
+                employeeBuckets[targetEmp].push(row);
+                empIndex = (empIndex + 1) % activeEmployees.length;
+            });
+
+            // יצירת קובץ ה-Master המאוחד הכללי
+            const mainWorkbookHeaders = ["מקור", "גורם למעקב", "מספר אירוע", "תאריך פתיחה", "שם הלקוח", "צוות", "סטטוס", "תקציר", "הורה", "דווח על ידי"];
+            const mainWorkbook = new ExcelJS.Workbook();
+            
+            // גיליון מאסטר ראשי
+            const completeSheet = mainWorkbook.addWorksheet("Complete list");
+            const allAssignedRows = [];
+            activeEmployees.forEach(emp => {
+                employeeBuckets[emp].forEach(r => {
+                    const cleanRow = { ...r, "גורם למעקב": emp };
+                    allAssignedRows.push(cleanRow);
+                });
+            });
+
+            allAssignedRows.sort((a, b) => {
+                const dateA = parseExcelDate(a["תאריך פתיחה"]);
+                const dateB = parseExcelDate(b["תאריך פתיחה"]);
+                if (dateA instanceof Date && dateB instanceof Date) return dateB - dateA;
+                return 0;
+            });
+
+            populateAndStyleWorksheet(completeSheet, mainWorkbookHeaders, allAssignedRows);
+
+            // יצירת גיליון נפרד לכל עובד בתוך המאסטר
+            activeEmployees.forEach(empName => {
+                const empRows = employeeBuckets[empName];
+                empRows.forEach(r => r["גורם למעקב"] = empName);
+                empRows.sort((a, b) => {
+                    const dateA = parseExcelDate(a["תאריך פתיחה"]);
+                    const dateB = parseExcelDate(b["תאריך פתיחה"]);
+                    if (dateA instanceof Date && dateB instanceof Date) return dateB - dateA;
+                    return 0;
+                });
+
+                let safeSheetName = empName.replace(/[\\\?\*\/\[\]]/g, "");
+                if (safeSheetName.length > 30) safeSheetName = safeSheetName.substring(0, 30);
+                
+                const empSheet = mainWorkbook.addWorksheet(safeSheetName);
+                populateAndStyleWorksheet(empSheet, mainWorkbookHeaders, empRows);
+            });
+
+            // כוונון רוחב עמודות אוטומטי בצורה יפה
+            mainWorkbook.worksheets.forEach(ws => {
+                ws.columns.forEach(col => {
+                    if (col.key !== "תקציר") {
+                        let maxLen = col.header ? col.header.length : 12;
+                        col.eachCell({ includeHeader: false }, cell => {
+                            if (cell.value) {
+                                maxLen = Math.max(maxLen, cell.value.toString().length);
+                            }
+                        });
+                        col.width = maxLen + 6;
+                    } else {
+                        col.width = 40;
+                    }
+                });
+            });
+
+            const buffer = await mainWorkbook.xlsx.writeBuffer();
+            const todayStr = new Date().toISOString().split('T')[0];
+            
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+            a.download = `קובץ_ריכוז_מרכזי_מפוצל_שלב_א_${todayStr}.xlsx`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+
+            showMessage("קובץ הריכוז המאסטר המפוצל (שלב א') נוצר, עוצב והורד בהצלחה! 🎉");
+        } catch (err) {
+            showMessage(`כשל בעיבוד שלב א': ${err.message}`, true);
+        }
+    }
+
+    // =========================================================================
+    // שלב ב' - לוגיקת שילוב היררכיית סטטוסים
+    // =========================================================================
+    function readStage2BaseFile(input) {
+        const statusDiv = document.getElementById("statusBase");
+        if (input.files.length === 0) {
+            statusDiv.innerText = "לא נבחר קובץ"; statusDiv.className = "file-status";
+            rawBaseWorkbookRows = []; fileBaseName = ""; return;
+        }
+        const file = input.files[0];
+        fileBaseName = file.name;
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            try {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, { type: 'array', cellDates: true });
+                const firstSheetName = workbook.SheetNames[0];
+                const worksheet = workbook.Sheets[firstSheetName];
+                const jsonData = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+                
+                if (jsonData.length === 0) throw new Error("קובץ הבסיס ריק.");
+                
+                rawBaseWorkbookRows = jsonData.map(row => {
+                    const cleaned = {};
+                    for (let k in row) cleaned[cleanHeaderString(k)] = row[k];
+                    return cleaned;
+                });
+                
+                statusDiv.innerText = `נטען בהצלחה (${rawBaseWorkbookRows.length} שורות)`;
+                statusDiv.className = "file-status loaded";
+                hideMessage();
+            } catch (err) {
+                statusDiv.innerText = `שגיאה: ${err.message}`; statusDiv.className = "file-status";
+                rawBaseWorkbookRows = []; fileBaseName = "";
+            }
+        };
+        reader.readAsArrayBuffer(file);
+    }
+
+    function readStage2FbFile(key, statusId) {
+        const input = document.getElementById(key);
+        const statusDiv = document.getElementById(statusId);
+        if (input.files.length === 0) {
+            statusDiv.innerText = "לא נבחר קובץ"; statusDiv.className = "file-status";
+            loadedStage2Data[key] = null; return;
+        }
+        const file = input.files[0];
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            try {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, { type: 'array', cellDates: true });
+                const firstSheetName = workbook.SheetNames[0];
+                const worksheet = workbook.Sheets[firstSheetName];
+                const jsonData = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+                
+                if (jsonData.length === 0) throw new Error("קובץ ה-FB ריק.");
+                
+                const cleaned = jsonData.map(row => {
+                    const r = {};
+                    for (let k in row) r[cleanHeaderString(k)] = row[k];
+                    return r;
+                });
+                
+                loadedStage2Data[key] = cleaned;
+                statusDiv.innerText = `נטען בהצלחה (${cleaned.length} שורות)`;
+                statusDiv.className = "file-status loaded";
+                hideMessage();
+            } catch (err) {
+                statusDiv.innerText = `שגיאה: ${err.message}`; statusDiv.className = "file-status";
+                loadedStage2Data[key] = null;
+            }
+        };
+        reader.readAsArrayBuffer(file);
+    }
+
+    async function mergeStatuses() {
+        hideMessage();
+        if (rawBaseWorkbookRows.length === 0) { showMessage("אנא העלה תחילה קובץ בסיס תקין לשלב ב'.", true); return; }
+        
+        const yesterdayData = loadedStage2Data.fileFbYesterday;
+        const todayData = loadedStage2Data.fileFbToday;
+        
+        if (!yesterdayData && !todayData) {
+            showMessage("חובה להעלות לפחות קובץ FB אחד (אתמול או היום) לשילוב הסטטוסים.", true);
+            return;
+        }
+
+        try {
+            const fbYesterdayMap = {};
+            const fbTodayMap = {};
+            
+            const extractFbStatuses = (fbRows, targetMap) => {
+                fbRows.forEach(row => {
+                    const evNum = (row["מספר אירוע"] || row["מספר תקלה בSD"] || row["מס' תקלה בSD"] || row["מזהה פניה"] || row["מזהה אירוע"] || "").toString().trim();
+                    const rawStatus = (row["סטטוס"] || row["שם סטטוס"] || "").toString().trim();
+                    if (evNum && rawStatus) {
+                        targetMap[evNum] = rawStatus;
+                    }
+                });
+            };
+
+            if (yesterdayData) extractFbStatuses(yesterdayData, fbYesterdayMap);
+            if (todayData) extractFbStatuses(todayData, fbTodayMap);
+
+            // עדכון המאגר המרכזי עם נתוני FB
+            rawBaseWorkbookRows.forEach(row => {
+                const evNum = (row["מספר אירוע"] || "").toString().trim();
+                row["סטטוס FB מאתמול"] = fbYesterdayMap[evNum] || "";
+                row["סטטוס FB מהיום"] = fbTodayMap[evNum] || "";
+            });
+
+            // איחוד היררכיית קשרי הורים ובנים (הסטטוס בעל הערך הגבוה ביותר "מנצח")
+            const parentGroups = {};
+            const childToParentMap = {};
+
+            rawBaseWorkbookRows.forEach(row => {
+                const evNum = (row["מספר אירוע"] || "").toString().trim();
+                const parentNum = (row["הורה"] || "").toString().trim();
+                
+                if (parentNum && evNum) {
+                    childToParentMap[evNum] = parentNum;
+                    if (!parentGroups[parentNum]) parentGroups[parentNum] = [];
+                    parentGroups[parentNum].push(row);
+                }
+            });
+
+            // שיוך ההורים עצמם לקבוצות
+            rawBaseWorkbookRows.forEach(row => {
+                const evNum = (row["מספר אירוע"] || "").toString().trim();
+                if (parentGroups[evNum]) {
+                    if (!parentGroups[evNum].some(r => (r["מספר אירוע"] || "").toString().trim() === evNum)) {
+                        parentGroups[evNum].push(row);
+                    }
+                }
+            });
+
+            // פתרון סטטוס קבוצתי על פי היררכיית העדיפות המעודכנת
+            for (const parentNum in parentGroups) {
+                const group = parentGroups[parentNum];
+                
+                let resolvedYesterday = "";
+                let maxYesterdayPriority = -1;
+                group.forEach(row => {
+                    const status = (row["סטטוס FB מאתמול"] || "").toString().trim();
+                    const priority = statusHierarchy[status] !== undefined ? statusHierarchy[status] : 0;
+                    if (priority > maxYesterdayPriority) {
+                        maxYesterdayPriority = priority;
+                        resolvedYesterday = status;
+                    }
+                });
+
+                let resolvedToday = "";
+                let maxTodayPriority = -1;
+                group.forEach(row => {
+                    const status = (row["סטטוס FB מהיום"] || "").toString().trim();
+                    const priority = statusHierarchy[status] !== undefined ? statusHierarchy[status] : 0;
+                    if (priority > maxTodayPriority) {
+                        maxTodayPriority = priority;
+                        resolvedToday = status;
+                    }
+                });
+
+                group.forEach(row => {
+                    row["סטטוס FB מאתמול"] = resolvedYesterday;
+                    row["סטטוס FB מהיום"] = resolvedToday;
+                });
+            }
+
+            // פילוח העמודות המקורי והמדויק של שלב ב'[cite: 1]
+            const headers = ["מספר אירוע", "תאריך פתיחה", "צוות", "תקציר", "הורה", "סטטוס FB מאתמול", "סטטוס FB מהיום"];
+            
+            const basicSet = new Set(headers);
+            const additionalHeaders = [];
+            if (rawBaseWorkbookRows.length > 0) {
+                Object.keys(rawBaseWorkbookRows[0]).forEach(k => {
+                    if (!basicSet.has(k) && k !== "מקור" && k !== "גורם למעקב" && k !== "דווח על ידי" && k !== "אירוע מערכתי") {
+                        additionalHeaders.push(k);
+                    }
+                });
+            }
+            const finalHeaders = [...headers, ...additionalHeaders];
+
+            // יצירת קובץ פלט מעוצב עם גיליון בודד בעמודות הנכונות בעיצוב המקורי[cite: 1]
+            const workbook = new ExcelJS.Workbook();
+            const ws = workbook.addWorksheet("האירועים שלי");
+            
+            populateAndStyleWorksheet(ws, finalHeaders, rawBaseWorkbookRows);
+
+            // כוונון רוחב עמודות בטוח לחלוטין (מונע שגיאות width)
+            ws.columns.forEach(col => {
+                if (col.key !== "תקציר") {
+                    let maxLen = col.header ? col.header.length : 12;
+                    col.eachCell({ includeHeader: false }, cell => {
+                        if (cell.value) maxLen = Math.max(maxLen, cell.value.toString().length);
+                    });
+                    col.width = maxLen + 6;
+                } else {
+                    col.width = 40;
+                }
+            });
+
+            const buffer = await workbook.xlsx.writeBuffer();
+            const todayStr = new Date().toISOString().split('T')[0];
+            let downloadName = `דווח_סטטוסים_מעודכן_${todayStr}.xlsx`;
+            
+            if (fileBaseName) {
+                const dotIdx = fileBaseName.lastIndexOf('.');
+                const nameWithoutExt = dotIdx !== -1 ? fileBaseName.substring(0, dotIdx) : fileBaseName;
+                downloadName = `דווח_מעודכן_${nameWithoutExt}_${todayStr}.xlsx`;
+            }
+
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+            a.download = downloadName;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+
+            showMessage("שילוב הסטטוסים וקביעת היררכיית הורים ובנים הושלמו בהצלחה בפורמט המקורי! 🎉");
+        } catch (err) {
+            showMessage(`כשל בעיבוד שלב ב': ${err.message}`, true);
+        }
+    }
+
+    // =========================================================================
+    // שלב ג' - סינון חריגים (הושלם, נדחה, בהשהיה)
+    // =========================================================================
+    function readStage3MasterFile(input) {
+        const statusDiv = document.getElementById("statusStage2Master");
+        if (input.files.length === 0) {
+            statusDiv.innerText = "לא נבחר קובץ"; statusDiv.className = "file-status";
+            rawStage2MasterRows = []; return;
+        }
+        const file = input.files[0];
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            try {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, { type: 'array', cellDates: true });
+                const firstSheetName = workbook.SheetNames[0];
+                const worksheet = workbook.Sheets[firstSheetName];
+                const jsonData = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+                
+                if (jsonData.length === 0) throw new Error("הקובץ שהועלה ריק.");
+                
+                rawStage2MasterRows = jsonData.map(row => {
+                    const cleaned = {};
+                    for (let k in row) cleaned[cleanHeaderString(k)] = row[k];
+                    return cleaned;
+                });
+                
+                statusDiv.innerText = `נטען בהצלחה (${rawStage2MasterRows.length} שורות)`;
+                statusDiv.className = "file-status loaded";
+                hideMessage();
+            } catch (err) {
+                statusDiv.innerText = `שגיאה: ${err.message}`; statusDiv.className = "file-status";
+                rawStage2MasterRows = [];
+            }
+        };
+        reader.readAsArrayBuffer(file);
+    }
+
+    async function extractClosedAndExceptions() {
+        hideMessage();
+        if (rawStage2MasterRows.length === 0) {
+            showMessage("אנא העלה את קובץ המאסטר שנוצר משלב ב' על מנת להמשיך.", true);
+            return;
+        }
+
+        try {
+            const closedAndExceptions = [];
+            const remainingActive = [];
+
+            rawStage2MasterRows.forEach(row => {
+                const statusVal = (row["סטטוס FB מהיום"] || row["סטטוס FB מאתמול"] || row["סטטוס"] || "").toString().trim();
+                const targetRow = { ...row, "סטטוס FB סופי": statusVal };
+                
+                if (["הושלם", "נדחה", "בהשהיה"].includes(statusVal)) {
+                    closedAndExceptions.push(targetRow);
+                } else {
+                    remainingActive.push(targetRow);
+                }
+            });
+
+            if (closedAndExceptions.length === 0) {
+                showMessage("לא נמצאו אירועים בסטטוס 'הושלם', 'נדחה' או 'בהשהיה' בקובץ שהועלה.", false);
+                return;
+            }
+
+            const headers = ["מספר אירוע", "תאריך פתיחה", "צוות", "תקציר", "הורה", "סטטוס FB סופי"];
+            const workbook = new ExcelJS.Workbook();
+            
+            // גיליון 1: חריגים וסגירות חלונות בעיצוב המקורי
+            const wsExceptions = workbook.addWorksheet("חריגים וסגירות חלונות");
+            populateAndStyleWorksheet(wsExceptions, headers, closedAndExceptions);
+
+            // גיליון 2: יתרת פתוחים להמשך טיפול
+            const wsActive = workbook.addWorksheet("פתוחים להמשך טיפול");
+            populateAndStyleWorksheet(wsActive, headers, remainingActive);
+
+            // התאמת עמודות אוטומטית בצורה בטוחה
+            workbook.worksheets.forEach(ws => {
+                ws.columns.forEach(col => {
+                    if (col.key !== "תקציר") {
+                        let maxLen = col.header ? col.header.length : 12;
+                        col.eachCell({ includeHeader: false }, cell => {
+                            if (cell.value) maxLen = Math.max(maxLen, cell.value.toString().length);
+                        });
+                        col.width = maxLen + 6;
+                    } else {
+                        col.width = 40;
+                    }
+                });
+            });
+
+            const buffer = await workbook.xlsx.writeBuffer();
+            const todayStr = new Date().toISOString().split('T')[0];
+
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+            a.download = `חילוץ_חריגים_סופי_שלב_ג_${todayStr}.xlsx`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+
+            showMessage(`הושלם בהצלחה! חולצו ${closedAndExceptions.length} שורות של חריגים וסגירות. נשארו ${remainingActive.length} אירועים פעילים. 🎉`);
+        } catch (err) {
+            showMessage(`כשל בעיבוד שלב ג': ${err.message}`, true);
+        }
+    }
+
+    // =========================================================================
+    // שלב ד' - לוגיקת חילוץ עץ היררכיית קשרי הורים ובנים
+    // =========================================================================
+    function readStage4MasterFile(input) {
+        const statusDiv = document.getElementById("statusStage4Master");
+        if (input.files.length === 0) {
+            statusDiv.innerText = "לא נבחר קובץ"; statusDiv.className = "file-status";
+            rawStage4MasterRows = []; return;
+        }
+        const file = input.files[0];
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            try {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, { type: 'array', cellDates: true });
+                const firstSheetName = workbook.SheetNames[0];
+                const worksheet = workbook.Sheets[firstSheetName];
+                const jsonData = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+                
+                if (jsonData.length === 0) throw new Error("קובץ הריכוז ריק.");
+                
+                rawStage4MasterRows = jsonData.map(row => {
+                    const cleaned = {};
+                    for (let k in row) cleaned[cleanHeaderString(k)] = row[k];
+                    return cleaned;
+                });
+                
+                statusDiv.innerText = `נטען בהצלחה (${rawStage4MasterRows.length} שורות)`;
+                statusDiv.className = "file-status loaded";
+                hideMessage();
+            } catch (err) {
+                statusDiv.innerText = `שגיאה: ${err.message}`; statusDiv.className = "file-status";
+                rawStage4MasterRows = [];
+            }
+        };
+        reader.readAsArrayBuffer(file);
+    }
+
+    async function buildStage4HierarchyTree() {
+        hideMessage();
+        if (rawStage4MasterRows.length === 0) {
+            showMessage("אנא העלה את קובץ המאסטר הכללי (Complete list) שנוצר בשלב א' על מנת להמשיך.", true);
+            return;
+        }
+
+        try {
+            const parentToChildrenMap = {};
+            const childToParentMap = {};
+            const allRowsByEventId = {};
+
+            rawStage4MasterRows.forEach(row => {
+                const evId = (row["מספר אירוע"] || "").toString().trim();
+                const parentId = (row["הורה"] || "").toString().trim();
+                if (evId) {
+                    allRowsByEventId[evId] = row;
+                    if (parentId) {
+                        childToParentMap[evId] = parentId;
+                        if (!parentToChildrenMap[parentId]) parentToChildrenMap[parentId] = [];
+                        parentToChildrenMap[parentId].push(row);
+                    }
+                }
+            });
+
+            const finalOrderedRows = [];
+            const processedGroupHeads = new Set();
+
+            rawStage4MasterRows.forEach(row => {
+                const evId = (row["מספר אירוע"] || "").toString().trim();
+                const parentId = (row["הורה"] || "").toString().trim();
+
+                let rootParentId = null;
+                if (parentToChildrenMap[evId] || parentId) {
+                    rootParentId = evId;
+                    while (childToParentMap[rootParentId]) {
+                        rootParentId = childToParentMap[rootParentId];
+                    }
+
+                    if (!processedGroupHeads.has(rootParentId)) {
+                        processedGroupHeads.add(rootParentId);
+
+                        const rootRow = allRowsByEventId[rootParentId];
+                        if (rootRow) {
+                            finalOrderedRows.push({ ...rootRow, type: "parent" });
+                        }
+
+                        const childrenList = parentToChildrenMap[rootParentId] || [];
+                        childrenList.forEach(childRow => {
+                            finalOrderedRows.push({ ...childRow, type: "child" });
+                        });
+
+                        finalOrderedRows.push({
+                            "גורם למעקב": "", "מספר אירוע": "", "תאריך פתיחה": "", "שם הלקוח": "",
+                            "צוות": "", "תקציר": "", "הורה": "", "דווח על ידי": "", type: "spacer"
+                        });
+                    }
+                }
+            });
+
+            if (finalOrderedRows.length > 0) finalOrderedRows.pop(); 
+            if (finalOrderedRows.length === 0) { showMessage("לא נמצאו אירועי הורים ובנים התואמים לסינון.", false); return; }
+
+            const stage4HeadersOrder = ["גורם למעקב", "מספר אירוע", "תאריך פתיחה", "שם הלקוח", "צוות", "תקציר", "הורה", "דווח על ידי"];
+            const workbook = new ExcelJS.Workbook(); 
+            const worksheet = workbook.addWorksheet("קשרי הורים ובנים");
+            
+            populateAndStyleWorksheet(worksheet, stage4HeadersOrder, finalOrderedRows, true);
+
+            // התאמת עמודות בצורה בטוחה
+            worksheet.columns.forEach(col => {
+                if (col.key !== "תקציר") {
+                    let maxLen = col.header ? col.header.length : 12; 
+                    col.eachCell({ includeHeader: false }, cell => { 
+                        if (cell.value) maxLen = Math.max(maxLen, cell.value.toString().length); 
+                    });
+                    col.width = maxLen + 6;
+                } else {
+                    col.width = 40;
+                }
+            });
+
+            const buffer = await workbook.xlsx.writeBuffer(); 
+            const a = document.createElement("a"); 
+            a.href = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+            a.download = `ריכוז_קשרי_הורים_סופי_שלב_ד_${new Date().toISOString().split('T')[0]}.xlsx`; 
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+
+            showMessage("עץ היררכיית קשרי הורים ובנים (שלב ד') חולץ ועוצב בהצלחה! 🎉");
+        } catch (err) {
+            showMessage(`כשל בעיבוד שלב ד': ${err.message}`, true);
+        }
+    }
+</script>
+
+</body>
+</html>

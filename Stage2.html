@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>מערכת שילוב סטטוסים אוטומטית - שלב ב'</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.3.0/dist/exceljs.min.js"></script>
+    
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f4f6f9; margin: 0; padding: 20px; color: #333; }
+        .container { max-width: 850px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+        h1 { color: #2c3e50; text-align: center; margin-bottom: 10px; }
+        .subtitle { text-align: center; color: #7f8c8d; margin-bottom: 30px; }
+        .file-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; margin-bottom: 30px; }
+        .file-card { background: #fafafa; border: 2px dashed #b4c6e7; border-radius: 8px; padding: 20px; text-align: center; position: relative; cursor: pointer; transition: all 0.3s ease; }
+        .file-card.base-card { border-color: #a8d08d; }
+        .file-card:hover { border-color: #4a90e2; background: #f0f7ff; }
+        .file-card input[type="file"] { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+        .file-card label { font-weight: bold; color: #34495e; display: block; margin-bottom: 10px; }
+        .file-status { font-size: 13px; color: #e74c3c; margin-top: 5px; }
+        .file-status.loaded { color: #2ecc71; font-weight: bold; }
+        .btn-container { text-align: center; }
+        button { background-color: #d9ead3; color: #2c3e50; border: none; padding: 14px 40px; font-size: 16px; font-weight: bold; border-radius: 8px; cursor: pointer; box-shadow: 0 2px 5px rgba(0,0,0,0.1); transition: all 0.2s ease; }
+        button:hover { background-color: #c9dfc1; transform: translateY(-1px); }
+        #message { margin-top: 20px; padding: 15px; border-radius: 6px; text-align: center; display: none; }
+        .success { background-color: #d4edda; color: #155724; }
+        .error { background-color: #f8d7da; color: #721c24; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>📊 מערכת שילוב סטטוסים - FB Status Layer</h1>
+    <div class="subtitle">סוף היום - פתרון כפילויות מבוסס על היררכיית הסטטוסים המעודכנת שלך</div>
+    
+    <div class="file-grid">
+        <div class="file-card base-card">
+            <label>1) קובץ אירועים מאוחד (קובץ בסיס)</label>
+            <input type="file" id="fileBase" accept=".xlsx, .xls" onchange="readBaseFileWithCells(this)">
+            <div id="statusBase" class="file-status">לא נבחר קובץ</div>
+        </div>
+        <div class="file-card">
+            <label>2) קובץ FB - סטטוסים מאתמול</label>
+            <input type="file" id="fileFbYesterday" accept=".xlsx, .xls" onchange="readFbFile('fileFbYesterday', 'statusYesterday')">
+            <div id="statusYesterday" class="file-status">לא נבחר קובץ</div>
+        </div>
+        <div class="file-card">
+            <label>3) קובץ FB - סטטוסים מהיום</label>
+            <input type="file" id="fileFbToday" accept=".xlsx, .xls" onchange="readFbFile('fileFbToday', 'statusToday')">
+            <div id="statusToday" class="file-status">לא נבחר קובץ</div>
+        </div>
+    </div>
+    
+    <div class="btn-container">
+        <button onclick="mergeStatuses()">לבש סטטוסים וייצר דו״ח סופי 🚀</button>
+    </div>
+    
+    <div id="message"></div>
+</div>
+
+<script>
+    let rawBaseWorkbookRows = []; 
+    let loadedData = { fileFbYesterday: null, fileFbToday: null };
+    let detectedSheetName = "אירועים מאוחדים"; 
+
+    // עדכון מפת ההיררכיה החדשה והמדויקת שלך (משקל עולה מלמטה למעלה)
+    const statusHierarchy = {
+        "הושלם": 130,
+        "נמסר לשחרור גרסה": 120,
+        "נבדק בהצלחה": 110,
+        "לבדיקה": 100,
+        "בתיקון": 90,
+        "בפיתוח": 80,
+        "מיועד לפיתוח": 70,
+        "בהשהיה": 60,
+        "נדחה": 50,
+        "בקשת השלמת נתונים": 40,
+        "תכולה אושרה": 30,
+        "קביעת תכולת עבודה": 20,
+        "נוצר": 10,
+        "": 0
+    };
+
+    function readBaseFileWithCells(input) {
+        const statusDiv = document.getElementById('statusBase');
+        if (input.files.length > 0) {
+            statusDiv.textContent = "✓ קובץ נטען: " + input.files[0].name;
+            statusDiv.className = "file-status loaded";
+            
+            const file = input.files[0];
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, { type: 'array', raw: true });
+                detectedSheetName = workbook.SheetNames[0];
+                const worksheet = workbook.Sheets[detectedSheetName];
+                rawBaseWorkbookRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "" });
+            };
+            reader.readAsArrayBuffer(file);
+        } else {
+            statusDiv.textContent = "לא נבחר קובץ"; statusDiv.className = "file-status"; rawBaseWorkbookRows = [];
+        }
+    }
+
+    function readFbFile(inputId, statusId) {
+        const fileInput = document.getElementById(inputId);
+        const statusDiv = document.getElementById(statusId);
+        if (fileInput.files.length > 0) {
+            statusDiv.textContent = "✓ קובץ נטען: " + fileInput.files[0].name;
+            statusDiv.className = "file-status loaded";
+            const file = fileInput.files[0];
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, { type: 'array' });
+                loadedData[inputId] = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]);
+            };
+            reader.readAsArrayBuffer(file);
+        } else {
+            statusDiv.textContent = "לא נבחר קובץ"; statusDiv.className = "file-status"; loadedData[inputId] = null;
+        }
+    }
+
+    function showMessage(text, isError = false) {
+        const msgDiv = document.getElementById("message");
+        msgDiv.textContent = text; msgDiv.className = isError ? "error" : "success"; msgDiv.style.display = "block";
+    }
+
+    function parseExcelDate(dateInput) {
+        if (!dateInput) return "";
+        if (dateInput instanceof Date) return dateInput;
+        if (typeof dateInput === 'number' || !isNaN(Number(dateInput))) return new Date(Math.round((Number(dateInput) - 25569) * 86400 * 1000));
+        if (typeof dateInput === 'string') { const parsed = Date.parse(dateInput); if (!isNaN(parsed)) return new Date(parsed); }
+        return dateInput;
+    }
+
+    // מפת צבעי הפסטל לעמודות הסטטוסים
+    const colorPalette = {
+        "הושלם": "FFC6EFCE", 
+        "נבדק בהצלחה": "FFE2EFDA", 
+        "בפיתוח": "FFFFF2CC", 
+        "מיועד לפיתוח": "FFFCE4D6",
+        "לבדיקה": "FFDDEBF7", 
+        "נדחה": "FFF8CBAD", 
+        "בהשהיה": "FFE4DFEC", 
+        "בקשת השלמת נתונים": "FFF2DCDB",
+        "נוצר": "FFEAEAEA", 
+        "קביעת תכולת עבודה": "FFD9EAD3", 
+        "נמסר לשחרור גרסה": "FFD0E1F9",
+        "בתיקון": "FFF2DCDB",
+        "תכולה אושרה": "FFE2EFDA"
+    };
+
+    async function mergeStatuses() {
+        if (rawBaseWorkbookRows.length === 0 || !loadedData.fileFbYesterday || !loadedData.fileFbToday) {
+            showMessage("שגיאה: נא לוודא שכל 3 הקבצים הועלו למערכת.", true); return;
+        }
+
+        try {
+            const duplicateTicketsInFb = new Set();
+
+            // בניית מפות סטטוסים לפי ההיררכיה החדשה
+            const buildFbMapWithHierarchy = (fbData) => {
+                const map = {};
+                const seenKeys = new Set();
+                
+                fbData.forEach(row => {
+                    let id = (row["מספר תקלה בSD"] || row["מס' תקלה בSD"] || "").toString().trim();
+                    let currentStatus = (row["סטטוס"] || "").toString().trim();
+                    
+                    if (id) {
+                        if (seenKeys.has(id)) {
+                            duplicateTicketsInFb.add(id); 
+                            
+                            let existingStatus = map[id];
+                            let weightExisting = statusHierarchy[existingStatus] || 0;
+                            let weightCurrent = statusHierarchy[currentStatus] || 0;
+                            
+                            if (weightCurrent > weightExisting) {
+                                map[id] = currentStatus;
+                            }
+                        } else {
+                            map[id] = currentStatus;
+                            seenKeys.add(id);
+                        }
+                    }
+                });
+                return map;
+            };
+
+            const fbYesterdayMap = buildFbMapWithHierarchy(loadedData.fileFbYesterday);
+            const fbTodayMap = buildFbMapWithHierarchy(loadedData.fileFbToday);
+
+            const srcHeaders = rawBaseWorkbookRows[0].map(h => h ? h.toString().trim() : "");
+            
+            const colIdx = {
+                id: srcHeaders.findIndex(h => h === "מספר אירוע" || h === "מס' אירוע" || h === "מספר אירוע SD"),
+                date: srcHeaders.findIndex(h => h === "תאריך פתיחה" || h === "ת. פתיחה"),
+                team: srcHeaders.findIndex(h => h === "צוות"),
+                summary: srcHeaders.findIndex(h => h === "תקציר" || h === "תיאור" || h === "תאור"),
+                parent: srcHeaders.findIndex(h => h === "הורה"),
+                systemic: srcHeaders.findIndex(h => h === "אירוע מערכתי")
+            };
+
+            if (colIdx.id === -1) { showMessage("שגיאה: לא נמצאה עמודת מספר אירוע בקובץ הבסיס.", true); return; }
+
+            const currentSummaryHeaderName = colIdx.summary !== -1 ? srcHeaders[colIdx.summary] : "תקציר";
+            let processedRows = [];
+            
+            for (let i = 1; i < rawBaseWorkbookRows.length; i++) {
+                const row = rawBaseWorkbookRows[i];
+                if (!row || row.length === 0 || row[colIdx.id] === undefined || row[colIdx.id] === null || row[colIdx.id] === "") continue;
+
+                let ticketId = row[colIdx.id].toString().trim();
+                let newRow = {};
+
+                newRow["מספר אירוע"] = parseInt(ticketId) || ticketId;
+                newRow["תאריך פתיחה"] = colIdx.date !== -1 ? parseExcelDate(row[colIdx.date]) : "";
+                newRow["צוות"] = colIdx.team !== -1 ? row[colIdx.team] : "";
+                newRow[currentSummaryHeaderName] = colIdx.summary !== -1 ? row[colIdx.summary] : "";
+
+                let originalParentVal = colIdx.parent !== -1 ? row[colIdx.parent] : "";
+                let systemicVal = colIdx.systemic !== -1 ? (row[colIdx.systemic] || "").toString().trim().toUpperCase() : "";
+
+                if (systemicVal === "YES") {
+                    newRow["הורה"] = "אב";
+                } else {
+                    newRow["הורה"] = originalParentVal; 
+                }
+
+                newRow["סטטוס FB מאתמול"] = fbYesterdayMap[ticketId] || "";
+                newRow["סטטוס FB מהיום"] = fbTodayMap[ticketId] || "";
+
+                newRow["_isDuplicateInFb"] = duplicateTicketsInFb.has(ticketId);
+
+                srcHeaders.forEach((headerName, idx) => {
+                    if (headerName !== "") {
+                        const excludedHeaders = [
+                            "מספר אירוע", "מס' אירוע", "מספר אירוע SD", "תאריך פתיחה", "ת. פתיחה", 
+                            "צוות", "תיאור", "תאור", "תקציר", "הורה", "אירוע מערכתי", "סטטוס FB מאתמול", 
+                            "סטטוס FB מהיום", "סטטוס", "דווח על ידי", "מדווח", "דווח ע\"י",
+                            "גורם למעקב", "גורם מעקב"
+                        ];
+                        if (!excludedHeaders.includes(headerName)) {
+                            newRow[headerName] = row[idx] !== undefined ? row[idx] : "";
+                        }
+                    }
+                });
+
+                processedRows.push(newRow);
+            }
+
+            const fixedStart = ["מספר אירוע", "תאריך פתיחה", "צוות", currentSummaryHeaderName, "הורה", "סטטוס FB מאתמול", "סטטוס FB מהיום"];
+            let remainingCols = Object.keys(processedRows[0] || {}).filter(k => !fixedStart.includes(k) && k !== "_isDuplicateInFb");
+            const finalHeaderOrder = [...fixedStart, ...remainingCols];
+
+            processedRows.sort((a, b) => (parseInt(a["מספר אירוע"]) || 0) - (parseInt(b["מספר אירוע"]) || 0));
+
+            const workbook = new ExcelJS.Workbook();
+            const worksheet = workbook.addWorksheet(detectedSheetName, {
+                views: [{ xSplit: 0, ySplit: 1, activeCell: 'A2', state: 'frozen' }]
+            });
+
+            worksheet.columns = finalHeaderOrder.map(colName => ({
+                header: colName, key: colName, width: (colName === "תקציר" || colName === "תיאור" || colName === "תאור") ? 35 : 18
+            }));
+
+            const headerRow = worksheet.getRow(1);
+            headerRow.font = { name: 'Segoe UI', bold: true };
+            headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9D9D9' } };
+            headerRow.alignment = { horizontal: 'right', vertical: 'top' };
+
+            processedRows.forEach(rowData => {
+                const row = worksheet.addRow(rowData);
+                row.alignment = { horizontal: 'right', vertical: 'top', wrapText: false };
+
+                const dateCell = row.getCell(2);
+                if (dateCell.value instanceof Date) dateCell.numFmt = 'dd/mm/yyyy';
+
+                if (rowData["_isDuplicateInFb"]) {
+                    const idCell = row.getCell(1);
+                    idCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFCE4D6' } };
+                }
+
+                [6, 7].forEach(colIndex => {
+                    const cell = row.getCell(colIndex);
+                    if (cell.value) {
+                        let cleanStatus = cell.value.toString().trim();
+                        if (colorPalette[cleanStatus]) {
+                            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: colorPalette[cleanStatus] } };
+                        }
+                    }
+                });
+            });
+
+            worksheet.columns.forEach(col => {
+                if (col.key !== "תקציר" && col.key !== "תיאור" && col.key !== "תאור") {
+                    let maxLen = col.header.length;
+                    col.eachCell({ includeHeader: false }, cell => {
+                        if (cell.value) maxLen = Math.max(maxLen, cell.value instanceof Date ? 10 : cell.value.toString().length);
+                    });
+                    col.width = maxLen + 4;
+                }
+            });
+
+            worksheet.views = [{ RTL: true, state: 'frozen', ySplit: 1 }];
+
+            const buffer = await workbook.xlsx.writeBuffer();
+            const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+            const url = URL.createObjectURL(blob);
+            
+            const todayStr = new Date().toISOString().split('T')[0];
+            const a = document.createElement("a");
+            a.href = url; a.download = `דווח_סטטוסים_סופי_${detectedSheetName}_${todayStr}.xlsx`;
+            document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+            
+            showMessage(`הדו"ח הסופי הופק בהצלחה עם היררכיית הסטטוסים החדשה שלך! כפילויות מסומנות בכתום עדין. ✅`);
+
+        } catch (error) {
+            showMessage("חלה שגיאה בעיבוד הנתונים: " + error.message, true);
+            console.error(error);
+        }
+    }
+</script>
+
+</body>
+</html>

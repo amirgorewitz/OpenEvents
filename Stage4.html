@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>מערכת קשרי הורים ובנים - שלב ד'</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.3.0/dist/exceljs.min.js"></script>
+    
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f4f6f9; margin: 0; padding: 20px; color: #333; }
+        .container { max-width: 650px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+        h1 { color: #2c3e50; text-align: center; margin-bottom: 10px; }
+        .subtitle { text-align: center; color: #7f8c8d; margin-bottom: 30px; }
+        .file-grid { display: grid; grid-template-columns: 1fr; gap: 20px; margin-bottom: 30px; }
+        .file-card { background: #fafafa; border: 2px dashed #475569; border-radius: 8px; padding: 35px 20px; text-align: center; position: relative; cursor: pointer; transition: all 0.3s ease; }
+        .file-card:hover { border-color: #3b4252; background: #f1f5f9; }
+        .file-card input[type="file"] { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+        .file-card label { font-weight: bold; color: #334155; display: block; margin-bottom: 10px; font-size: 18px; }
+        .file-status { font-size: 14px; color: #e74c3c; margin-top: 5px; }
+        .file-status.loaded { color: #2ecc71; font-weight: bold; }
+        .btn-container { text-align: center; }
+        button { background-color: #cbd5e1; color: #1e293b; border: none; padding: 14px 40px; font-size: 16px; font-weight: bold; border-radius: 8px; cursor: pointer; box-shadow: 0 2px 5px rgba(0,0,0,0.1); transition: all 0.2s ease; }
+        button:hover { background-color: #94a3b8; transform: translateY(-1px); }
+        #message { margin-top: 20px; padding: 15px; border-radius: 6px; text-align: center; display: none; font-weight: bold; }
+        .success { background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .error { background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🔗 מערכת קשרי הורים ובנים - שלב ד'</h1>
+    <div class="subtitle">מיקום מדויק: כותרות השורה מיושרות וממוקמות בדיוק מעל עמודה A ללא מיזוג תאים 🎯</div>
+    
+    <div class="file-grid">
+        <div class="file-card">
+            <label>📁 העלה את קובץ הריכוז המלא (דווח_ריכוז_אירועים_משולב)</label>
+            <input type="file" id="fileMaster" accept=".xlsx, .xls" onchange="readMasterFile(this)">
+            <div id="statusMaster" class="file-status">לא נבחר קובץ</div>
+        </div>
+    </div>
+    
+    <div class="btn-container">
+        <button onclick="buildHierarchyTree()">חלץ ועצב עץ היררכי 🚀</button>
+    </div>
+    
+    <div id="message"></div>
+</div>
+
+<script>
+    let rawMasterRows = [];
+
+    function readMasterFile(input) {
+        const statusDiv = document.getElementById('statusMaster');
+        if (input.files.length > 0) {
+            statusDiv.textContent = "✓ קובץ נטען: " + input.files[0].name;
+            statusDiv.className = "file-status loaded";
+            const file = input.files[0];
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, { type: 'array', raw: true });
+                
+                let targetSheetName = workbook.SheetNames.find(name => name.trim() === "אירועים מאוחדים");
+                if (!targetSheetName) targetSheetName = workbook.SheetNames[0];
+                
+                const worksheet = workbook.Sheets[targetSheetName];
+                rawMasterRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "" });
+            };
+            reader.readAsArrayBuffer(file);
+        } else {
+            statusDiv.textContent = "לא נבחר קובץ"; statusDiv.className = "file-status"; rawMasterRows = [];
+        }
+    }
+
+    function showMessage(text, isError = false) {
+        const msgDiv = document.getElementById("message");
+        msgDiv.textContent = text; msgDiv.className = isError ? "error" : "success"; msgDiv.style.display = "block";
+    }
+
+    function forceKeyToString(val) {
+        if (val === undefined || val === null) return "";
+        let clean = val.toString().replace(/[\s\u200B-\u200D\uFEFF]+/g, '').trim();
+        if (clean.includes('.')) clean = clean.split('.')[0];
+        return clean;
+    }
+
+    function parseExcelDate(dateInput) {
+        if (!dateInput) return "";
+        if (dateInput instanceof Date) return dateInput;
+        if (typeof dateInput === 'number' || !isNaN(Number(dateInput))) return new Date(Math.round((Number(dateInput) - 25569) * 86400 * 1000));
+        if (typeof dateInput === 'string') { const parsed = Date.parse(dateInput); if (!isNaN(parsed)) return new Date(parsed); }
+        return dateInput;
+    }
+
+    function cleanHeaderString(str) {
+        if (!str) return "";
+        return str.toString().replace(/[\s\u200B-\u200D\uFEFF]+/g, ' ').trim();
+    }
+
+    async function buildHierarchyTree() {
+        if (rawMasterRows.length === 0) {
+            showMessage("שגיאה: נא לוודא שקובץ הריכוז המלא הועלה בהצלחה.", true); return;
+        }
+
+        try {
+            let headerRowIndex = -1; let idIdx = -1; let headers = [];
+            for (let r = 0; r < Math.min(5, rawMasterRows.length); r++) {
+                let curr = (rawMasterRows[r] || []).map(h => cleanHeaderString(h));
+                let fId = curr.findIndex(h => h === "מספר אירוע" || h === "מס' אירוע" || h === "מספר אירוע SD");
+                if (fId !== -1) { headerRowIndex = r; idIdx = fId; headers = curr; break; }
+            }
+
+            if (headerRowIndex === -1 || idIdx === -1) {
+                showMessage("שגיאה: לא נמצא מבנה הכותרות המצופה (מספר אירוע חסר).", true); return;
+            }
+
+            const colMap = {
+                id: idIdx,
+                date: headers.findIndex(h => h === "תאריך פתיחה" || h === "ת. פתיחה"),
+                client: headers.findIndex(h => h === "שם הלקוח" || h === "שם לקוח"),
+                team: headers.findIndex(h => h === "צוות"),
+                summary: headers.findIndex(h => h === "תקציר"),
+                parent: headers.findIndex(h => h === "הורה"),
+                owner: headers.findIndex(h => h === "גורם למעקב" || h === "גורם מעקב"),
+                reporter: headers.findIndex(h => h === "דווח על ידי" || h === "מדווח" || h === "דווח ע\"י")
+            };
+
+            let parentRows = [];  
+            let childRows = [];   
+
+            // 1. מיון וחלוקת שורות לפי הלוגיקה ההיררכית
+            for (let i = headerRowIndex + 1; i < rawMasterRows.length; i++) {
+                const row = rawMasterRows[i];
+                if (!row || row.length === 0 || row[idIdx] === undefined || row[idIdx] === null || row[idIdx] === "") continue;
+
+                let parentVal = row[colMap.parent] ? row[colMap.parent].toString().trim() : "";
+                if (parentVal === "") continue; 
+
+                let item = {
+                    id: forceKeyToString(row[colMap.id]),
+                    date: colMap.date !== -1 ? parseExcelDate(row[colMap.date]) : "",
+                    client: colMap.client !== -1 ? row[colMap.client].toString().trim() : "",
+                    team: colMap.team !== -1 ? row[colMap.team].toString().trim() : "",
+                    summary: colMap.summary !== -1 ? row[colMap.summary].toString().trim() : "",
+                    parent: parentVal,
+                    owner: colMap.owner !== -1 ? row[colMap.owner].toString().trim() : "",
+                    reporter: colMap.reporter !== -1 ? row[colMap.reporter].toString().trim() : ""
+                };
+
+                if (parentVal === "אב") {
+                    parentRows.push(item);
+                } else {
+                    childRows.push(item);
+                }
+            }
+
+            parentRows.sort((a, b) => parseInt(a.id) - parseInt(b.id));
+            childRows.sort((a, b) => parseInt(a.id) - parseInt(b.id));
+
+            let finalOrderedRows = [];
+
+            // 2. בניית קבוצות הורים פעילים (הורים ובנים פתוחים ברשימה)
+            parentRows.forEach((parentItem) => {
+                finalOrderedRows.push({ type: "groupHeader", text: `מספר אירוע אב: ${parentItem.id}`, id: parentItem.id });
+                finalOrderedRows.push({ ...parentItem, type: "parent" });
+
+                let matchedChildren = childRows.filter(child => forceKeyToString(child.parent) === parentItem.id);
+                matchedChildren.forEach(childItem => {
+                    finalOrderedRows.push({ ...childItem, type: "child" });
+                });
+
+                finalOrderedRows.push({ type: "emptyRow" }); 
+            });
+
+            // 3. בניית קבוצת "אירועים יתומים" (בנים ללא אב פתוח)
+            let orphanChildren = childRows.filter(child => !parentRows.some(p => p.id === forceKeyToString(child.parent)));
+            if (orphanChildren.length > 0) {
+                finalOrderedRows.push({ type: "groupHeader", text: "אירועים יתומים", id: "orphans_root" });
+
+                let uniqueMissingParents = [...new Set(orphanChildren.map(c => forceKeyToString(c.parent)))];
+                uniqueMissingParents.sort((a, b) => parseInt(a) - parseInt(b));
+
+                uniqueMissingParents.forEach(missingParentId => {
+                    finalOrderedRows.push({ type: "subGroupHeader", text: `מספר אירוע אב: ${missingParentId}` });
+
+                    let subMatched = orphanChildren.filter(c => forceKeyToString(c.parent) === missingParentId);
+                    subMatched.forEach(childItem => {
+                        finalOrderedRows.push({ ...childItem, type: "child" });
+                    });
+
+                    finalOrderedRows.push({ type: "emptyRow" }); 
+                });
+            }
+
+            if (finalOrderedRows.length > 0 && finalOrderedRows[finalOrderedRows.length - 1].type === "emptyRow") {
+                finalOrderedRows.pop(); 
+            }
+
+            if (finalOrderedRows.length === 0) {
+                showMessage("לא נמצאו אירועי הורים ובנים העונים על תנאי הסינון בקובץ.", false); return;
+            }
+
+            // 4. ייצור קובץ אקסל מעוצב באמצעות ExcelJS
+            const finalHeadersOrder = ["מספר אירוע", "תאריך פתיחה", "שם הלקוח", "צוות", "תקציר", "הורה", "גורם למעקב", "דווח על ידי"];
+            const workbook = new ExcelJS.Workbook();
+            const worksheet = workbook.addWorksheet("קשרי הורים ובנים");
+
+            worksheet.columns = finalHeadersOrder.map(colName => ({
+                header: colName, key: colName, width: colName === "תקציר" ? 35 : (colName === "שם הלקוח" ? 22 : 18)
+            }));
+
+            // כותרת ראשית בצבע כחול-אפור
+            const headerRow = worksheet.getRow(1);
+            headerRow.font = { name: 'Segoe UI', bold: true };
+            headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFB4C6E7' } }; 
+            headerRow.alignment = { horizontal: 'right', vertical: 'top' };
+
+            finalOrderedRows.forEach(item => {
+                if (item.type === "emptyRow") {
+                    worksheet.addRow([]); return;
+                }
+
+                let rowData = {};
+                if (item.type === "groupHeader" || item.type === "subGroupHeader") {
+                    // הכותרת נרשמת ישירות בתוך השדה של עמודה א' בלבד ללא מיזוג
+                    rowData["מספר אירוע"] = item.text;
+                } else {
+                    rowData["מספר אירוע"] = parseInt(item.id) || item.id;
+                    rowData["תאריך פתיחה"] = item.date;
+                    rowData["שם הלקוח"] = item.client;
+                    rowData["צוות"] = item.team;
+                    rowData["תקציר"] = item.summary;
+                    rowData["הורה"] = item.parent;
+                    rowData["גורם למעקב"] = item.owner;
+                    rowData["דווח על ידי"] = item.reporter;
+                }
+
+                const excelRow = worksheet.addRow(rowData);
+                excelRow.alignment = { horizontal: 'right', vertical: 'top', wrapText: false };
+                const firstCell = excelRow.getCell(1);
+
+                // עיצוב לפי קטגוריית השורה (כיוון ימין מיושר ומיוצב מעל עמודה A)
+                if (item.type === "groupHeader") {
+                    // הוסר המיזוג (mergeCells)! מעכשיו זה תא עצמאי בעמודה A המיושר לימין קבוע
+                    firstCell.font = { name: 'Segoe UI', bold: true, size: 12, color: { argb: 'FFFFFFFF' } };
+                    
+                    let headerColor = (item.id === "orphans_root") ? 'FFC00000' : 'FF2F5597';
+                    firstCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: headerColor } };
+                    firstCell.alignment = { horizontal: 'right', vertical: 'center' };
+                    excelRow.height = 24;
+
+                } else if (item.type === "subGroupHeader") {
+                    // הוסר המיזוג! תת-הכותרת יושבת בדיוק מעל עמודה A ומיושרת לימין
+                    firstCell.font = { name: 'Segoe UI', bold: true, size: 11, color: { argb: 'FFC00000' } };
+                    firstCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFD966' } }; 
+                    firstCell.alignment = { horizontal: 'right', vertical: 'center' };
+                    excelRow.height = 20;
+
+                } else if (item.type === "child") {
+                    if (excelRow.getCell(2).value instanceof Date) excelRow.getCell(2).numFmt = 'dd/mm/yyyy';
+                    
+                    // הזחה בלבד ללא סימנים גרפיים - מיושר לימין תחת עמודה A
+                    firstCell.font = { name: 'Segoe UI', italic: true, color: { argb: 'FF595959' } };
+                    excelRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F2F2' } };
+                } else if (item.type === "parent") {
+                    if (excelRow.getCell(2).value instanceof Date) excelRow.getCell(2).numFmt = 'dd/mm/yyyy';
+                    firstCell.font = { name: 'Segoe UI', bold: true };
+                }
+            });
+
+            // רוחב עמודות דינמי מתוקן ומורחב
+            worksheet.columns.forEach(col => {
+                if (col.key !== "תקציר") {
+                    let maxLen = col.header.length;
+                    col.eachCell({ includeHeader: false }, cell => { if (cell.value) maxLen = Math.max(maxLen, cell.value.toString().length); });
+                    col.width = maxLen + 6; // תוספת ביטחון קלה בגלל כותרות הטקסט הארוכות בעמודה A
+                }
+            });
+
+            worksheet.views = [{ RTL: true }];
+
+            // ייצוא והורדה
+            const buffer = await workbook.xlsx.writeBuffer();
+            const todayStr = new Date().toISOString().split('T')[0];
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+            a.download = `דווח_קשרי_הורים_ויתומים_מיושר_${todayStr}.xlsx`; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+
+            showMessage(`הדו"ח הופק בהצלחה! הכותרות הועברו לשמאל ומיושרות כעת ב-100% מעל עמודה A ללא מיזוג תאים מפריע. 🎯`);
+
+        } catch (error) {
+            showMessage("חלה שגיאה בעיבוד הנתונים: " + error.message, true);
+            console.error(error);
+        }
+    }
+</script>
+
+</body>
+</html>

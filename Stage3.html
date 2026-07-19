@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>מערכת סינון חריגים והצלבת לקוחות - שלב ג'</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.3.0/dist/exceljs.min.js"></script>
+    
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f4f6f9; margin: 0; padding: 20px; color: #333; }
+        .container { max-width: 850px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+        h1 { color: #2c3e50; text-align: center; margin-bottom: 10px; }
+        .subtitle { text-align: center; color: #7f8c8d; margin-bottom: 30px; }
+        .file-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; margin-bottom: 30px; }
+        .file-card { background: #fafafa; border: 2px dashed #b4c6e7; border-radius: 8px; padding: 25px 20px; text-align: center; position: relative; cursor: pointer; transition: all 0.3s ease; }
+        .file-card.primary-card { border-color: #4a90e2; }
+        .file-card:hover { border-color: #357abd; background: #f0f7ff; }
+        .file-card input[type="file"] { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+        .file-card label { font-weight: bold; color: #34495e; display: block; margin-bottom: 10px; font-size: 16px; }
+        .file-status { font-size: 13px; color: #e74c3c; margin-top: 5px; }
+        .file-status.loaded { color: #2ecc71; font-weight: bold; }
+        .btn-container { text-align: center; }
+        button { background-color: #fce4d6; color: #c65911; border: none; padding: 14px 40px; font-size: 16px; font-weight: bold; border-radius: 8px; cursor: pointer; box-shadow: 0 2px 5px rgba(0,0,0,0.1); transition: all 0.2s ease; }
+        button:hover { background-color: #f8cbad; transform: translateY(-1px); }
+        #message { margin-top: 20px; padding: 15px; border-radius: 6px; text-align: center; display: none; }
+        .success { background-color: #d4edda; color: #155724; }
+        .error { background-color: #f8d7da; color: #721c24; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🔍 מערכת סינון חריגים וסגירות - שלב ג'</h1>
+    <div class="subtitle">הצלבה מול שלב א': שם הלקוח יוצלב ישירות, אירועים חסרים יישארו ריקים וייצבעו בצהוב ⚠️</div>
+    
+    <div class="file-grid">
+        <div class="file-card primary-card">
+            <label>1) קובץ הריכוז המלא משלב א' (הקובץ המעודכן לרגע זה)</label>
+            <input type="file" id="fileStage1" accept=".xlsx, .xls" onchange="readStage1Workbook(this)">
+            <div id="statusStage1" class="file-status">לא נבחר קובץ</div>
+        </div>
+        <div class="file-card">
+            <label>2) קובץ Open Events ShareDocs (קובץ אחר הצהריים)</label>
+            <input type="file" id="fileShareDocs" accept=".xlsx, .xls" onchange="readShareDocsAllSheets(this)">
+            <div id="statusShareDocs" class="file-status">לא נבחר קובץ</div>
+        </div>
+    </div>
+    
+    <div class="btn-container">
+        <button onclick="extractClosedAndExceptions()">סנן חריגים, הצלב נתונים ומיין 🚀</button>
+    </div>
+    
+    <div id="message"></div>
+</div>
+
+<script>
+    let rawStage1UnifiedRows = [];
+    let shareDocsWorkbookInstance = null;     
+
+    const colorPalette = {
+        "הושלם": "FFC6EFCE", "נדחה": "FFF8CBAD", "בהשהיה": "FFE4DFEC"
+    };
+
+    const statusHierarchy = {
+        "הושלם": 130, "בהשהיה": 60, "נדחה": 50, "": 0
+    };
+
+    function forceKeyToString(val) {
+        if (val === undefined || val === null) return "";
+        let clean = val.toString().replace(/[\s\u200B-\u200D\uFEFF]+/g, '').trim();
+        if (clean.includes('.')) {
+            clean = clean.split('.')[0]; 
+        }
+        return clean;
+    }
+
+    function readStage1Workbook(input) {
+        const statusDiv = document.getElementById('statusStage1');
+        if (input.files.length > 0) {
+            statusDiv.textContent = "✓ קובץ נטען: " + input.files[0].name;
+            statusDiv.className = "file-status loaded";
+            const file = input.files[0];
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, { type: 'array', raw: true });
+                
+                let targetSheetName = workbook.SheetNames.find(name => name.trim() === "אירועים מאוחדים");
+                if (!targetSheetName) targetSheetName = workbook.SheetNames[0]; 
+                
+                const worksheet = workbook.Sheets[targetSheetName];
+                rawStage1UnifiedRows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "" });
+            };
+            reader.readAsArrayBuffer(file);
+        } else {
+            statusDiv.textContent = "לא נבחר קובץ"; statusDiv.className = "file-status"; rawStage1UnifiedRows = [];
+        }
+    }
+
+    function readShareDocsAllSheets(input) {
+        const statusDiv = document.getElementById('statusShareDocs');
+        if (input.files.length > 0) {
+            statusDiv.textContent = "✓ קובץ נטען: " + input.files[0].name;
+            statusDiv.className = "file-status loaded";
+            const file = input.files[0];
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const data = new Uint8Array(e.target.result);
+                shareDocsWorkbookInstance = XLSX.read(data, { type: 'array', raw: true });
+            };
+            reader.readAsArrayBuffer(file);
+        } else {
+            statusDiv.textContent = "לא נבחר קובץ"; statusDiv.className = "file-status"; shareDocsWorkbookInstance = null;
+        }
+    }
+
+    function showMessage(text, isError = false) {
+        const msgDiv = document.getElementById("message");
+        msgDiv.textContent = text; msgDiv.className = isError ? "error" : "success"; msgDiv.style.display = "block";
+    }
+
+    function parseExcelDate(dateInput) {
+        if (!dateInput) return "";
+        if (dateInput instanceof Date) return dateInput;
+        if (typeof dateInput === 'number' || !isNaN(Number(dateInput))) return new Date(Math.round((Number(dateInput) - 25569) * 86400 * 1000));
+        if (typeof dateInput === 'string') { const parsed = Date.parse(dateInput); if (!isNaN(parsed)) return new Date(parsed); }
+        return dateInput;
+    }
+
+    function cleanHeaderString(str) {
+        if (!str) return "";
+        return str.toString().replace(/[\s\u200B-\u200D\uFEFF]+/g, ' ').trim();
+    }
+
+    async function extractClosedAndExceptions() {
+        if (rawStage1UnifiedRows.length === 0 || !shareDocsWorkbookInstance) {
+            showMessage("שגיאה: נא לוודא ששני הקבצים הועלו בהצלחה למערכת.", true); return;
+        }
+
+        try {
+            // --- שלב 1: מיפוי גיליון "אירועים מאוחדים" של שלב א' המעודכן ---
+            let s1HeaderRowIndex = -1;
+            let s1IdIdx = -1;
+            let s1Headers = [];
+
+            let scanLimitS1 = Math.min(5, rawStage1UnifiedRows.length);
+            for (let r = 0; r < scanLimitS1; r++) {
+                let currentHeaders = (rawStage1UnifiedRows[r] || []).map(h => cleanHeaderString(h));
+                let foundId = currentHeaders.findIndex(h => h === "מספר אירוע" || h === "מס' אירוע" || h === "מספר אירוע SD");
+                if (foundId !== -1) {
+                    s1HeaderRowIndex = r; s1IdIdx = foundId; s1Headers = currentHeaders;
+                    break;
+                }
+            }
+
+            if (s1HeaderRowIndex === -1 || s1IdIdx === -1) {
+                showMessage("שגיאה: לא נמצאה עמודת מזהה (מספר אירוע) בקובץ שלב א'.", true); return;
+            }
+
+            const s1ClientIdx = s1Headers.findIndex(h => h === "שם הלקוח" || h === "שם לקוח");
+            const stage1UnifiedMap = {};
+
+            for (let i = s1HeaderRowIndex + 1; i < rawStage1UnifiedRows.length; i++) {
+                const row = rawStage1UnifiedRows[i];
+                if (!row || row.length === 0 || row[s1IdIdx] === undefined || row[s1IdIdx] === null || row[s1IdIdx] === "") continue;
+                
+                let textKey = forceKeyToString(row[s1IdIdx]);
+                let clientNameVal = s1ClientIdx !== -1 ? row[s1ClientIdx].toString().trim() : "";
+                
+                stage1UnifiedMap[textKey] = { clientName: clientNameVal };
+            }
+
+            // --- שלב 2: סריקה, סינון והצלבה מול הטאבים ב-ShareDocs ---
+            const targetStatuses = ["נדחה", "הושלם", "בהשהיה"];
+            const ignoreSheetNames = ["DASHBOARD", "אירועים מערכתיים", "ריכוז"];
+            let extractedRows = [];
+
+            shareDocsWorkbookInstance.SheetNames.forEach(sheetName => {
+                let cleanSheetNameUpper = sheetName.trim().toUpperCase();
+                if (ignoreSheetNames.some(ignoreName => cleanSheetNameUpper.includes(ignoreName.toUpperCase()))) return; 
+
+                const worksheet = shareDocsWorkbookInstance.Sheets[sheetName];
+                const gridData = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "" });
+                if (gridData.length <= 1) return;
+
+                let headerRowIndex = -1;
+                let idIdx = -1;
+                let sdHeaders = [];
+
+                let scanLimit = Math.min(6, gridData.length);
+                for (let r = 0; r < scanLimit; r++) {
+                    let currentHeaders = (gridData[r] || []).map(h => cleanHeaderString(h));
+                    let foundId = currentHeaders.findIndex(h => h === "מספר אירוע" || h === "מס' אירוע" || h === "מספר אירוע SD");
+                    if (foundId !== -1) {
+                        headerRowIndex = r; idIdx = foundId; sdHeaders = currentHeaders;
+                        break;
+                    }
+                }
+
+                if (headerRowIndex === -1 || idIdx === -1) return;
+
+                const colMap = {
+                    id: idIdx,
+                    date: sdHeaders.findIndex(h => h === "תאריך פתיחה" || h === "ת. פתיחה"),
+                    summary: sdHeaders.findIndex(h => h === "תקציר" || h === "תיאור" || h === "תאור"),
+                    parent: sdHeaders.findIndex(h => h === "הורה")
+                };
+
+                const activeStatusIndices = [];
+                sdHeaders.forEach((h, index) => {
+                    if (["סטטוס FB", "סטטוס FB היום", "סטטוס FB מהיום", "סטטוס"].includes(h)) activeStatusIndices.push(index);
+                });
+
+                for (let i = headerRowIndex + 1; i < gridData.length; i++) {
+                    const row = gridData[i];
+                    if (!row || row.length === 0 || row[idIdx] === undefined || row[idIdx] === null || row[idIdx] === "") continue;
+
+                    let finalStatusValue = "";
+                    for (let idx of activeStatusIndices) {
+                        let currentVal = row[idx] ? row[idx].toString().trim() : "";
+                        if (targetStatuses.includes(currentVal)) {
+                            finalStatusValue = currentVal; break; 
+                        }
+                    }
+
+                    if (targetStatuses.includes(finalStatusValue)) {
+                        let newRow = {};
+                        let rawTicketId = row[colMap.id];
+                        let textKey = forceKeyToString(rawTicketId);
+
+                        newRow["מספר אירוע"] = parseInt(textKey) || rawTicketId;
+                        newRow["תאריך פתיחה"] = colMap.date !== -1 ? parseExcelDate(row[colMap.date]) : "";
+                        
+                        // ביצוע ההצלבה והחלת סימון מיוחד אם האירוע חסר בשלב א'
+                        if (stage1UnifiedMap[textKey]) {
+                            newRow["שם הלקוח"] = stage1UnifiedMap[textKey].clientName;
+                            newRow["_notFound"] = false;
+                        } else {
+                            newRow["שם הלקוח"] = "";
+                            newRow["_notFound"] = true; // דגל פנימי לצורך צביעה
+                        }
+                        
+                        newRow["תקציר"] = colMap.summary !== -1 ? row[colMap.summary].toString().trim() : "";
+                        newRow["הורה"] = colMap.parent !== -1 ? row[colMap.parent].toString().trim() : "";
+                        newRow["סטטוס FB"] = finalStatusValue;
+                        newRow["עובד מנטר"] = sheetName;
+                        
+                        extractedRows.push(newRow);
+                    }
+                }
+            });
+
+            if (extractedRows.length === 0) {
+                showMessage("העיבוד הסתיים, אך לא נמצאו שורות העונות על תנאי הסינון ב-ShareDocs.", false); return;
+            }
+
+            // סדר העמודות הסופי המבוקש (ללא עמודת צוות)
+            const finalHeadersOrder = ["מספר אירוע", "תאריך פתיחה", "שם הלקוח", "תקציר", "הורה", "סטטוס FB", "עובד מנטר"];
+
+            // מיון כפול
+            extractedRows.sort((a, b) => {
+                let empA = (a["עובד מנטר"] || "").toString();
+                let empB = (b["עובד מנטר"] || "").toString();
+                let empCompare = empA.localeCompare(empB, 'he');
+                if (empCompare !== 0) return empCompare;
+                
+                let weightA = statusHierarchy[a["סטטוס FB"]] || 0;
+                let weightB = statusHierarchy[b["סטטוס FB"]] || 0;
+                return weightB - weightA; 
+            });
+
+            // --- חלק ג': בניית קובץ האקסל המעוצב הסופי ---
+            const workbook = new ExcelJS.Workbook();
+            const worksheet = workbook.addWorksheet("חריגים וסגירות חלונות");
+
+            worksheet.columns = finalHeadersOrder.map(colName => ({
+                header: colName, key: colName, width: colName === "תקציר" ? 35 : (colName === "שם הלקוח" ? 22 : 18)
+            }));
+
+            const headerRow = worksheet.getRow(1);
+            headerRow.font = { name: 'Segoe UI', bold: true };
+            headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFC000' } }; 
+            headerRow.alignment = { horizontal: 'right', vertical: 'top' };
+
+            let processedRowsCount = 0;
+            extractedRows.forEach(rowData => {
+                const isNotFound = rowData["_notFound"];
+                delete rowData["_notFound"]; 
+
+                const row = worksheet.addRow(rowData);
+                row.alignment = { horizontal: 'right', vertical: 'top', wrapText: false };
+
+                const dateCell = row.getCell(2); 
+                if (dateCell.value instanceof Date) dateCell.numFmt = 'dd/mm/yyyy';
+
+                // --- ⚠️ מנגנון צביעת העמודה שם הלקוח (3) בצהוב אם האירוע חסר בשלב א' ⚠️ ---
+                if (isNotFound) {
+                    const clientCell = row.getCell(3); // עמודה 3 כעת היא שם הלקוח
+                    clientCell.fill = {
+                        type: 'pattern',
+                        pattern: 'solid',
+                        fgColor: { argb: 'FFFFF2CC' } 
+                    };
+                }
+
+                // צביעת תא הסטטוס (עמודה 6 כעת, עקב הסרת עמודת צוות)
+                const statusCell = row.getCell(6); 
+                if (statusCell.value) {
+                    let cleanStatus = statusCell.value.toString().trim();
+                    if (colorPalette[cleanStatus]) {
+                        statusCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: colorPalette[cleanStatus] } };
+                    }
+                }
+                processedRowsCount++;
+            });
+
+            worksheet.columns.forEach(col => {
+                if (col.key !== "תקציר") {
+                    let maxLen = col.header.length;
+                    col.eachCell({ includeHeader: false }, cell => {
+                        if (cell.value) maxLen = Math.max(maxLen, cell.value instanceof Date ? 10 : cell.value.toString().length);
+                    });
+                    col.width = maxLen + 4;
+                }
+            });
+
+            worksheet.views = [{ RTL: true }];
+
+            const buffer = await workbook.xlsx.writeBuffer();
+            const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+            const url = URL.createObjectURL(blob);
+            
+            const todayStr = new Date().toISOString().split('T')[0];
+            const a = document.createElement("a");
+            a.href = url; a.download = `ריכוז_סגירות_וחריגים_סופי_${todayStr}.xlsx`;
+            document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+            
+            showMessage(`הדו"ח הופק בהצלחה ללא עמודת הצוות. תאים של אירועים חסרים נשארו ריקים וסומנו בצהוב ממוקד! 🎯`);
+
+        } catch (error) {
+            showMessage("חלה שגיאה בעיבוד הנתונים: " + error.message, true);
+            console.error(error);
+        }
+    }
+</script>
+
+</body>
+</html>
