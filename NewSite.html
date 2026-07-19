@@ -353,6 +353,7 @@
     let fileBaseName = ""; 
     let rawStage2MasterRows = []; 
     let rawStage4MasterRows = []; 
+    let stage3HeadersOrder = []; // משתנה גלובלי לשמירת סדר העמודות הדינמי משלב ב'
 
     // הגדרת פלטת צבעי רקע מותאמים לכל סוג סטטוס (מקורי עדין)
     const colorPalette = {
@@ -455,7 +456,7 @@
 
     function populateAndStyleWorksheet(worksheet, headers, rowsData, isStage4 = false) {
         worksheet.columns = headers.map(colName => ({
-            header: colName, key: colName, width: colName === "תקציר" ? 35 : (colName === "שם הלקוח" ? 22 : 18)
+            header: colName, key: colName, width: (colName === "תקציר" || colName === "תיאור" || colName === "תאור") ? 35 : (colName === "שם הלקוח" ? 22 : 18)
         }));
 
         const headerRow = worksheet.getRow(1);
@@ -508,6 +509,14 @@
                 if (rowData.type === "parent") {
                     const idColIdx = headers.indexOf("מספר אירוע");
                     if (idColIdx !== -1) excelRow.getCell(idColIdx + 1).font = { name: 'Segoe UI', bold: true };
+                }
+            }
+
+            // סימון מזהה האירוע בכתום עדין במקרה של כפילות ב-FB
+            if (rowData["_isDuplicateInFb"]) {
+                const idColIdx = headers.indexOf("מספר אירוע");
+                if (idColIdx !== -1) {
+                    excelRow.getCell(idColIdx + 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFCE4D6' } };
                 }
             }
 
@@ -935,8 +944,14 @@
                 const workbook = XLSX.read(data, { type: 'array', cellDates: true });
                 const firstSheetName = workbook.SheetNames[0];
                 const worksheet = workbook.Sheets[firstSheetName];
-                const jsonData = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
                 
+                // קריאה ראשונית כמערך מערכים כדי לשלוף את כותרות העמודות המדויקות והמקוריות מסעיף ב'
+                const rawGrid = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "" });
+                if (rawGrid.length > 0) {
+                    stage3HeadersOrder = rawGrid[0].map(h => h ? h.toString().trim() : "").filter(h => h !== "");
+                }
+
+                const jsonData = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
                 if (jsonData.length === 0) throw new Error("הקובץ שהועלה ריק.");
                 
                 rawStage2MasterRows = jsonData.map(row => {
@@ -958,7 +973,7 @@
 
     async function extractClosedAndExceptions() {
         hideMessage();
-        if (rawStage2MasterRows.length === 0) {
+        if (rawStage2MasterRows.length === 0 || stage3HeadersOrder.length === 0) {
             showMessage("אנא העלה את קובץ המאסטר שנוצר משלב ב' על מנת להמשיך.", true);
             return;
         }
@@ -968,13 +983,14 @@
             const remainingActive = [];
 
             rawStage2MasterRows.forEach(row => {
+                // קביעת הסטטוס הסופי לצורך הבדיקה
                 const statusVal = (row["סטטוס FB מהיום"] || row["סטטוס FB מאתמול"] || row["סטטוס"] || "").toString().trim();
-                const targetRow = { ...row, "סטטוס FB סופי": statusVal };
                 
+                // שמירה על כל אובייקט השורה הגולמי והדינמי כפי שהוא כדי למנוע אובדן עמודות
                 if (["הושלם", "נדחה", "בהשהיה"].includes(statusVal)) {
-                    closedAndExceptions.push(targetRow);
+                    closedAndExceptions.push(row);
                 } else {
-                    remainingActive.push(targetRow);
+                    remainingActive.push(row);
                 }
             });
 
@@ -983,32 +999,39 @@
                 return;
             }
 
-            const headers = ["מספר אירוע", "תאריך פתיחה", "צוות", "תקציר", "הורה", "סטטוס FB סופי"];
+            // מיון השורות לפי מספר אירוע בסדר עולה
+            const sortById = (a, b) => (parseInt(a["מספר אירוע"]) || 0) - (parseInt(b["מספר אירוע"]) || 0);
+            closedAndExceptions.sort(sortById);
+            remainingActive.sort(sortById);
+
             const workbook = new ExcelJS.Workbook();
             
+            // גיליון 1 - חריגים וסגירות חלונות (במבנה ועמודות מלאים בדיוק כמו קובץ המקור)
             const wsExceptions = workbook.addWorksheet("חריגים וסגירות חלונות");
-            populateAndStyleWorksheet(wsExceptions, headers, closedAndExceptions);
+            populateAndStyleWorksheet(wsExceptions, stage3HeadersOrder, closedAndExceptions);
 
+            // גיליון 2 - פתוחים להמשך טיפול (במבנה ועמודות מלאים בדיוק כמו קובץ המקור)
             const wsActive = workbook.addWorksheet("פתוחים להמשך טיפול");
-            populateAndStyleWorksheet(wsActive, headers, remainingActive);
+            populateAndStyleWorksheet(wsActive, stage3HeadersOrder, remainingActive);
 
             workbook.worksheets.forEach(ws => {
                 ws.columns.forEach(col => {
-                    if (col.key !== "תקציר") {
+                    if (col.key !== "תקציר" && col.key !== "תיאור" && col.key !== "תאור") {
                         let maxLen = col.header ? col.header.length : 12;
                         col.eachCell({ includeHeader: false }, cell => { if (cell.value) maxLen = Math.max(maxLen, cell.value.toString().length); });
-                        col.width = maxLen + 6;
+                        col.width = maxLen + 4;
                     } else {
-                        col.width = 40;
+                        col.width = 35;
                     }
                 });
+                ws.views = [{ RTL: true, state: 'frozen', ySplit: 1 }];
             });
 
             const buffer = await workbook.xlsx.writeBuffer();
             const todayStr = new Date().toISOString().split('T')[0];
 
             triggerDownload(buffer, `חילוץ_חריגים_סופי_שלב_ג_${todayStr}.xlsx`);
-            showMessage(`הושלם בהצלחה! חולצו ${closedAndExceptions.length} שורות של חריגים וסגירות. נשארו ${remainingActive.length} אירועים פעילים. 🎉`);
+            showMessage(`הושלם בהצלחה! חולצו ${closedAndExceptions.length} שורות של חריגים וסגירות במבנה עמודות מלא. נשארו ${remainingActive.length} אירועים פעילים. 🎉`);
         } catch (err) {
             showMessage(`כשל בעיבוד שלב ג': ${err.message}`, true);
         }
