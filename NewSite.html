@@ -344,7 +344,6 @@
 </div>
 
 <script>
-    // משתני זיכרון גלובליים
     let rawSourceFiles = { fileMachog: null, fileCrm: null, fileDoc: null }; 
     let activeEmployees = []; 
     let rawBaseWorkbookRows = []; 
@@ -353,9 +352,8 @@
     let fileBaseName = ""; 
     let rawStage2MasterRows = []; 
     let rawStage4MasterRows = []; 
-    let stage3HeadersOrder = []; // משתנה גלובלי לשמירת סדר העמודות הדינמי משלב ב'
+    let stage3HeadersOrder = []; 
 
-    // הגדרת פלטת צבעי רקע מותאמים לכל סוג סטטוס (מקורי עדין)
     const colorPalette = {
         "הושלם": "FFC6EFCE", "נבדק בהצלחה": "FFE2EFDA", "בפיתוח": "FFFFF2CC", "מיועד לפיתוח": "FFFCE4D6",
         "לבדיקה": "FFDDEBF7", "נדחה": "FFF8CBAD", "בהשהיה": "FFE4DFEC", "בקשת השלמת נתונים": "FFF2DCDB",
@@ -363,7 +361,6 @@
         "בתיקון": "FFF2DCDB", "תכולה אושרה": "FFE2EFDA"
     };
 
-    // היררכיית הסטטוסים החדשה והמעודכת (משקל עולה מלמטה למעלה)
     const statusHierarchy = {
         "הושלם": 130,
         "נמסר לשחרור גרסה": 120,
@@ -512,7 +509,6 @@
                 }
             }
 
-            // סימון מזהה האירוע בכתום עדין במקרה של כפילות ב-FB
             if (rowData["_isDuplicateInFb"]) {
                 const idColIdx = headers.indexOf("מספר אירוע");
                 if (idColIdx !== -1) {
@@ -824,7 +820,7 @@
 
                 newRow["מספר אירוע"] = parseInt(ticketId) || ticketId;
                 newRow["תאריך פתיחה"] = colIdx.date !== -1 ? parseExcelDate(row[colIdx.date]) : "";
-                newRow["צוות"] = colIdx.team !== -1 ? row[colIdx.team] : "";
+                newRow["צוות"] = colIdx.team !== -1 ? row[colIdx.team].toString().trim() : "";
                 newRow[currentSummaryHeaderName] = colIdx.summary !== -1 ? row[colIdx.summary] : "";
 
                 let originalParentVal = colIdx.parent !== -1 ? row[colIdx.parent] : "";
@@ -836,11 +832,15 @@
                     newRow["הורה"] = originalParentVal; 
                 }
 
-                newRow["סטטוס FB מאתמול"] = fbYesterdayMap[ticketId] || "";
-                newRow["סטטוס FB מהיום"] = fbTodayMap[ticketId] || "";
-
+                let yesterdayStat = fbYesterdayMap[ticketId] || "";
+                let todayStat = fbTodayMap[ticketId] || "";
+                let weightY = statusHierarchy[yesterdayStat] || 0;
+                let weightT = statusHierarchy[todayStat] || 0;
+                
+                newRow["סטטוס FB מאתמול"] = weightT > weightY ? todayStat : (yesterdayStat || todayStat || "");
                 newRow["_isDuplicateInFb"] = duplicateTicketsInFb.has(ticketId);
 
+                // הזרקה דינמית של שאר העמודות הקיימות בקובץ המקור לפי סדרן המקורי
                 srcHeaders.forEach((headerName, idx) => {
                     if (headerName !== "") {
                         const excludedHeaders = [
@@ -858,9 +858,15 @@
                 processedRows.push(newRow);
             }
 
-            const fixedStart = ["מספר אירוע", "תאריך פתיחה", "צוות", currentSummaryHeaderName, "הורה", "סטטוס FB מאתמול", "סטטוס FB מהיום"];
-            let remainingCols = Object.keys(processedRows[0] || {}).filter(k => !fixedStart.includes(k) && k !== "_isDuplicateInFb");
-            const finalHeaderOrder = [...fixedStart, ...remainingCols];
+            // יצירת מערך עמודות דינמי שבו העמודות הנותרות שומרות על הסדר המקורי שלהן מהקובץ שהועלה
+            const fixedStart = ["מספר אירוע", "תאריך פתיחה", "צוות", currentSummaryHeaderName, "הורה", "סטטוס FB מאתמול"];
+            let dynamicRemaining = srcHeaders.filter(h => h !== "" && !fixedStart.includes(h) && ![
+                "מספר אירוע", "מס' אירוע", "מספר אירוע SD", "תאריך פתיחה", "ת. פתיחה", 
+                "תיאור", "תאור", "אירוע מערכתי", "סטטוס FB מהיום", "סטטוס", "דווח על ידי", 
+                "מדווח", "דווח ע\"ו", "גורם למעקב", "גורם מעקב"
+            ].includes(h));
+
+            const finalHeaderOrder = [...fixedStart, ...dynamicRemaining];
 
             processedRows.sort((a, b) => (parseInt(a["מספר אירוע"]) || 0) - (parseInt(b["מספר אירוע"]) || 0));
 
@@ -890,15 +896,13 @@
                     idCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFCE4D6' } };
                 }
 
-                [6, 7].forEach(colIndex => {
-                    const cell = row.getCell(colIndex);
-                    if (cell.value) {
-                        let cleanStatus = cell.value.toString().trim();
-                        if (colorPalette[cleanStatus]) {
-                            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: colorPalette[cleanStatus] } };
-                        }
+                const cell = row.getCell(6);
+                if (cell.value) {
+                    let cleanStatus = cell.value.toString().trim();
+                    if (colorPalette[cleanStatus]) {
+                        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: colorPalette[cleanStatus] } };
                     }
-                });
+                }
             });
 
             worksheet.columns.forEach(col => {
@@ -922,7 +926,7 @@
             a.href = url; a.download = `דווח_סטטוסים_סופי_${detectedSheetName}_${todayStr}.xlsx`;
             document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
             
-            showMessage(`הדו"ח הסופי הופק בהצלחה עם היררכיית הסטטוסים החדשה שלך! כפילויות מסומנות בכתום עדין. ✅`);
+            showMessage(`הדו"ח הסופי הופק בהצלחה במבנה העמודות המבוקש! כפילויות מסומנות בכתום עדין. ✅`);
 
         } catch (error) {
             showMessage("חלה שגיאה בעיבוד הנתונים: " + error.message, true);
@@ -945,7 +949,6 @@
                 const firstSheetName = workbook.SheetNames[0];
                 const worksheet = workbook.Sheets[firstSheetName];
                 
-                // קריאה ראשונית כמערך מערכים כדי לשלוף את כותרות העמודות המדויקות והמקוריות מסעיף ב'
                 const rawGrid = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "" });
                 if (rawGrid.length > 0) {
                     stage3HeadersOrder = rawGrid[0].map(h => h ? h.toString().trim() : "").filter(h => h !== "");
@@ -983,10 +986,8 @@
             const remainingActive = [];
 
             rawStage2MasterRows.forEach(row => {
-                // קביעת הסטטוס הסופי לצורך הבדיקה
-                const statusVal = (row["סטטוס FB מהיום"] || row["סטטוס FB מאתמול"] || row["סטטוס"] || "").toString().trim();
+                const statusVal = (row["סטטוס FB מאתמול"] || row["סטטוס"] || "").toString().trim();
                 
-                // שמירה על כל אובייקט השורה הגולמי והדינמי כפי שהוא כדי למנוע אובדן עמודות
                 if (["הושלם", "נדחה", "בהשהיה"].includes(statusVal)) {
                     closedAndExceptions.push(row);
                 } else {
@@ -995,22 +996,19 @@
             });
 
             if (closedAndExceptions.length === 0) {
-                showMessage("לא נמצאו אירועים בסטטוס 'הושלם', 'נדחה' או 'בהשהיה' בקובץ שהועלה.", false);
+                showMessage("לאמצאו אירועים בסטטוס 'הושלם', 'נדחה' או 'בהשהיה' בקובץ שהועלה.", false);
                 return;
             }
 
-            // מיון השורות לפי מספר אירוע בסדר עולה
             const sortById = (a, b) => (parseInt(a["מספר אירוע"]) || 0) - (parseInt(b["מספר אירוע"]) || 0);
             closedAndExceptions.sort(sortById);
             remainingActive.sort(sortById);
 
             const workbook = new ExcelJS.Workbook();
             
-            // גיליון 1 - חריגים וסגירות חלונות (במבנה ועמודות מלאים בדיוק כמו קובץ המקור)
             const wsExceptions = workbook.addWorksheet("חריגים וסגירות חלונות");
             populateAndStyleWorksheet(wsExceptions, stage3HeadersOrder, closedAndExceptions);
 
-            // גיליון 2 - פתוחים להמשך טיפול (במבנה ועמודות מלאים בדיוק כמו קובץ המקור)
             const wsActive = workbook.addWorksheet("פתוחים להמשך טיפול");
             populateAndStyleWorksheet(wsActive, stage3HeadersOrder, remainingActive);
 
@@ -1126,7 +1124,7 @@
 
                         finalOrderedRows.push({
                             "גורם למעקב": "", "מספר אירוע": "", "תאריך פתיחה": "", "שם הלקוח": "",
-                            "צוות": "", "תקציר": "", "הורה": "", "דווח על ידי": "", type: "spacer"
+                            "תקציר": "", "הורה": "", type: "spacer"
                         });
                     }
                 }
@@ -1135,7 +1133,7 @@
             if (finalOrderedRows.length > 0) finalOrderedRows.pop(); 
             if (finalOrderedRows.length === 0) { showMessage("לא נמצאו אירועי הורים ובנים התואמים לסינון.", false); return; }
 
-            const stage4HeadersOrder = ["גורם למעקב", "מספר אירוע", "תאריך פתיחה", "שם הלקוח", "צוות", "תקציר", "הורה", "דווח על ידי"];
+            const stage4HeadersOrder = ["גורם למעקב", "מספר אירוע", "תאריך פתיחה", "שם הלקוח", "תקציר", "הורה"];
             const workbook = new ExcelJS.Workbook(); 
             const worksheet = workbook.addWorksheet("קשרי הורים ובנים");
             
